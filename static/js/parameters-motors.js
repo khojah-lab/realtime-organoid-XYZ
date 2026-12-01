@@ -1,16 +1,6 @@
 // =========================
-// SYSTEM PARAMETERS, LED & ZOOM/FOCUS
+// LED & AUTOFOCUS CONTROLS
 // =========================
-
-// System parameters sync on load
-socket.on('system_parameters_to_html', function(msg) {
-    var r = msg.data.data;
-    $("#zoom_text").html(r.zoom);          $("#zoom_slider").val(r.zoom);
-    $("#focus_text").html(r.focus);        $("#focus_slider").val(r.focus);
-    $("#motor_text").html(r.motor_speed);  $("#motor_slider").val(r.motor_speed);
-    $("#spin_dur_text").html(r.spin_duration); $("#spin_dur_slider").val(r.spin_duration);
-    $("#flowdir_text").html(r.flow_direction);
-});
 
 // ── LED Light Control ────────────────────────────────────────
 $("#led-btn").click(function() {
@@ -31,35 +21,7 @@ socket.on('led_state', function(msg) {
     }
 });
 
-// ── Zoom / Focus & Autofocus ─────────────────────────────────
-function fetchdata_zoom_focus() {
-    $.getJSON({
-        type: "GET",
-        url: '/update_parameters_zoom_focus',
-        data: { zoom: $('#zoom_slider').val(), focus: $('#focus_slider').val() }
-    });
-}
-
-$("#zoom_slider").change(function()  { $("#zoom_text").html($(this).val());  fetchdata_zoom_focus(); });
-$("#focus_slider").change(function() { $("#focus_text").html($(this).val()); fetchdata_zoom_focus(); });
-
-$(".zoomplus").click(function() {
-    var s = $("#zoom_slider"), v = Math.min(20000, +s.val() + +s.attr('step'));
-    s.val(v); $("#zoom_text").html(v); fetchdata_zoom_focus();
-});
-$(".zoomminus").click(function() {
-    var s = $("#zoom_slider"), v = Math.max(0, +s.val() - +s.attr('step'));
-    s.val(v); $("#zoom_text").html(v); fetchdata_zoom_focus();
-});
-$(".focusplus").click(function() {
-    var s = $("#focus_slider"), v = Math.min(20000, +s.val() + +s.attr('step'));
-    s.val(v); $("#focus_text").html(v); fetchdata_zoom_focus();
-});
-$(".focusminus").click(function() {
-    var s = $("#focus_slider"), v = Math.max(0, +s.val() - +s.attr('step'));
-    s.val(v); $("#focus_text").html(v); fetchdata_zoom_focus();
-});
-
+// ── Autofocus ────────────────────────────────────────────────
 $("#focus-save, #focus-recall").click(function() {
     var saving = this.id === "focus-save";
     var actions = $("#focus-actions").data("busy", true).prop("disabled", true);
