@@ -1,6 +1,5 @@
-/* ── IMAGE BROWSER & DETECTION DISPLAY ── */
-.past-img,
-.detect-img {
+/* ── IMAGE BROWSER DISPLAY ── */
+.past-img {
     width: 800px;
     height: 800px;
     background: #111;

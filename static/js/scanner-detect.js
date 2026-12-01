@@ -1,5 +1,5 @@
 // =========================
-// SCANNER CONTROLS, LANDMARK VERIFY & ORGANOID DETECTION
+// SCANNER CONTROLS & LANDMARK VERIFY
 // =========================
 
 var nextScanIso = null;
@@ -125,16 +125,6 @@ $("#position-modal-overlay").click(function(e) {
     if (e.target === this) {
         $(this).removeClass("active");
     }
-});
-
-// Organoid detection
-$(".detectorganoid").click(function() {
-    $.getJSON({ type: "GET", url: '/detect_organoid' });
-});
-
-socket.on('response3', function(msg) {
-    document.getElementById('detection_image').src =
-        "data:image/jpeg;base64," + msg.data;
 });
 
 var scheduleForm = document.getElementById("scan-schedule-form");

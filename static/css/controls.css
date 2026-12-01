@@ -323,7 +323,6 @@
 
 /* ── ACTION BUTTONS ── */
 .getbutton,
-.detectorganoid,
 .downloadbutton,
 .autofocusbutton,
 .scannowbutton {
@@ -337,7 +336,6 @@
 }
 
 .getbutton,
-.detectorganoid,
 .downloadbutton,
 .autofocusbutton {
     background-color: #4CAF50;
@@ -352,7 +350,6 @@
 }
 
 .getbutton:hover,
-.detectorganoid:hover,
 .downloadbutton:hover,
 .autofocusbutton:hover {
     background-color: #388E3C;
@@ -365,130 +362,3 @@
 .scannowbutton.secondary-scan-btn:hover {
     background-color: #37474f;
 }
-
-/* ── DC MOTOR CONTROL ── */
-.dc-motor-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-    margin-top: 10px;
-    max-width: 560px;
-}
-
-.dc-motor-card {
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    padding: 10px 12px;
-    background: #f7f9ff;
-    font-family: sans-serif;
-    font-size: 13px;
-}
-
-.dc-motor-card .ch-title {
-    font-weight: bold;
-    color: #1a237e;
-    font-size: 14px;
-    margin-bottom: 6px;
-}
-
-.dc-motor-card .ch-label {
-    color: #555;
-    font-size: 11px;
-    margin-bottom: 6px;
-}
-
-.dc-motor-card .speed-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 6px;
-}
-
-.dc-motor-card input[type=range] {
-    flex: 1;
-    height: 6px;
-    accent-color: #1565C0;
-}
-
-.dc-motor-card .speed-val {
-    width: 34px;
-    text-align: right;
-    font-weight: bold;
-    color: #1565C0;
-}
-
-.dc-motor-card .btn-row {
-    display: flex;
-    gap: 5px;
-}
-
-.dc-motor-card .btn-fwd,
-.dc-motor-card .btn-rev,
-.dc-motor-card .btn-stop-ch {
-    flex: 1;
-    padding: 5px 0;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-    font-size: 15px;
-}
-
-.dc-motor-card .btn-fwd     { background: #c8e6c9; color: #1b5e20; }
-.dc-motor-card .btn-rev     { background: #ffcdd2; color: #b71c1c; }
-.dc-motor-card .btn-stop-ch { background: #eeeeee; color: #333; }
-.dc-motor-card .btn-fwd:hover     { background: #a5d6a7; }
-.dc-motor-card .btn-rev:hover     { background: #ef9a9a; }
-.dc-motor-card .btn-stop-ch:hover { background: #bdbdbd; }
-
-.dc-motor-card .ch-status {
-    margin-top: 5px;
-    font-size: 11px;
-    height: 14px;
-    color: #777;
-}
-
-.dc-motor-card .ch-status.running { color: #2e7d32; font-weight: bold; }
-.dc-motor-card .ch-status.reverse { color: #c62828; font-weight: bold; }
-
-/* Duration + all-motors row */
-.dc-all-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 12px;
-    max-width: 560px;
-}
-
-.dc-all-row label {
-    font-family: sans-serif;
-    font-size: 13px;
-}
-
-.dc-all-row input[type=number] {
-    width: 60px;
-    padding: 3px 5px;
-    border: 1px solid #bbb;
-    border-radius: 4px;
-}
-
-.dc-duration-note {
-    color: #888;
-    font-family: sans-serif;
-}
-
-.dc-btn-all {
-    padding: 6px 12px;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-    font-size: 13px;
-    font-family: sans-serif;
-}
-
-.dc-btn-all-fwd  { background: #1565C0; color: #fff; }
-.dc-btn-all-rev  { background: #b71c1c; color: #fff; }
-.dc-btn-all-stop { background: #555;    color: #fff; }
-.dc-btn-all-fwd:hover  { background: #0d47a1; }
-.dc-btn-all-rev:hover  { background: #7f0000; }
-.dc-btn-all-stop:hover { background: #222; }

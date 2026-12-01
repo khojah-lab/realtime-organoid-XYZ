@@ -146,100 +146,6 @@
             <input type="range" min="0" max="20000" value="0" step="50" class="slider" id="focus_slider">
         </div>
 
-        <!-- ── DC Motor Control ──────────────────────────────── -->
-        <p class="subsection-title">DC Motor Control</p>
-        <small class="text-muted-note">
-          CH 3 drives Motors 3 &amp; 5 · CH 4 drives Motors 4 &amp; 6 (wired in parallel)
-        </small>
-
-        <!-- 4 channel cards -->
-        <div class="dc-motor-grid" id="dc-motor-grid">
-
-          <!-- CH 1 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 1</div>
-            <div class="ch-label">Motor 1</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="1">
-              <span class="speed-val" id="dc-sv-1">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="1">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="1">■</button>
-              <button class="btn-rev"     data-ch="1">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-1">● Stopped</div>
-          </div>
-
-          <!-- CH 2 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 2</div>
-            <div class="ch-label">Motor 2</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="2">
-              <span class="speed-val" id="dc-sv-2">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="2">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="2">■</button>
-              <button class="btn-rev"     data-ch="2">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-2">● Stopped</div>
-          </div>
-
-          <!-- CH 3 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 3</div>
-            <div class="ch-label">Motors 3 + 5 (parallel)</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="3">
-              <span class="speed-val" id="dc-sv-3">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="3">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="3">■</button>
-              <button class="btn-rev"     data-ch="3">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-3">● Stopped</div>
-          </div>
-
-          <!-- CH 4 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 4</div>
-            <div class="ch-label">Motors 4 + 6 (parallel)</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="4">
-              <span class="speed-val" id="dc-sv-4">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="4">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="4">■</button>
-              <button class="btn-rev"     data-ch="4">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-4">● Stopped</div>
-          </div>
-
-        </div>
-
-        <!-- Duration + run-all row -->
-        <div class="dc-all-row">
-          <label>Duration (s):
-            <input type="number" id="dc-duration" value="0" min="0" step="1">
-          </label>
-          <small class="dc-duration-note">(0 = continuous)</small>
-          <button class="dc-btn-all dc-btn-all-fwd"  id="dc-all-fwd">▶▶ All Fwd</button>
-          <button class="dc-btn-all dc-btn-all-rev"  id="dc-all-rev">◀◀ All Rev</button>
-          <button class="dc-btn-all dc-btn-all-stop" id="dc-all-stop">■ Stop All</button>
-        </div>
-
         <br>
         <section class="scan-box origin-calibration" id="stage-autofocus" aria-label="Focus controls">
             <fieldset id="focus-actions" aria-label="Focus height" disabled>
@@ -395,7 +301,7 @@
 </div>
 
 <!-- ═══════════════════════════════════
-     BOTTOM ROW — Past Image + Detect
+     BOTTOM ROW — Image Browser
 ════════════════════════════════════ -->
 <div class="bottom-row">
 
@@ -445,12 +351,6 @@
                 <img id="past_image" class="past-img" alt="">
             </div>
         </div>
-    </div>
-
-    <div class="organoiddetectioncontainer panel">
-        <p class="section-title">Detect Organoids</p>
-        <button class="detectorganoid">DETECT</button>
-        <img class="detect-img" id="detection_image" src="">
     </div>
 </div>
 <br><br>
