@@ -120,6 +120,36 @@
             </div>
 
         </div>
+
+        <!-- MANUAL PICTURE CAPTURE & RECENT GALLERY -->
+        <section class="manual-capture-box" id="manual-capture-box" aria-labelledby="manual-capture-heading">
+            <div class="manual-capture-header">
+                <b id="manual-capture-heading">Manual Picture Capture</b>
+                <span id="manual-capture-count" class="manual-capture-muted"></span>
+            </div>
+            <div class="manual-capture-bar">
+                <button type="button" id="btn-manual-capture" class="manual-capture-btn">📷 Take Picture</button>
+                <input type="text" id="manual-capture-label" maxlength="60" placeholder="Optional note / label (e.g. well A1 focus)">
+                <span id="manual-capture-status" role="status"></span>
+            </div>
+
+            <div id="manual-capture-viewer" class="manual-capture-viewer" hidden>
+                <div class="manual-capture-viewer-bar">
+                    <button type="button" id="manual-prev-btn" title="Newer image">&#9664;</button>
+                    <span id="manual-capture-caption"></span>
+                    <button type="button" id="manual-next-btn" title="Older image">&#9654;</button>
+                    <a id="manual-download-link" class="manual-download-btn" href="#" download>Download</a>
+                </div>
+                <img id="manual-preview-img" alt="Selected manual capture">
+            </div>
+
+            <div class="manual-recent-header">
+                <span>Recent manual photos</span>
+                <button type="button" id="btn-manual-refresh" class="manual-refresh-btn">Refresh</button>
+            </div>
+            <div id="manual-capture-empty" class="manual-capture-muted">No manual pictures taken yet.</div>
+            <div id="manual-capture-grid" class="manual-capture-grid"></div>
+        </section>
     </div>
 
     <!-- STAGE & SCAN CONTROLS -->
@@ -339,6 +369,7 @@
 <script src="{{ url_for('static', filename='js/stage-motion.js') }}"></script>
 <script src="{{ url_for('static', filename='js/parameters-motors.js') }}"></script>
 <script src="{{ url_for('static', filename='js/scanner-detect.js') }}"></script>
+<script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
