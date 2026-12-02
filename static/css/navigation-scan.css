@@ -101,6 +101,313 @@
     color: #555;
 }
 
+/* ── 6-WELL PLATE POSITION MAP ── */
+#plate-map-wrapper {
+    background: #ffffff;
+    border: 1px solid #c5e1a5;
+    border-radius: 6px;
+    padding: 8px 10px 6px;
+    margin-bottom: 8px;
+}
+
+.plate-map-stage {
+    position: relative;
+    width: 100%;
+}
+
+.plate-map-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.plate-map-svg text {
+    user-select: none;
+}
+
+.pm-plot-bg {
+    fill: #fafcff;
+    stroke: #90a4ae;
+    stroke-width: 1.2;
+    stroke-dasharray: 5 3;
+}
+
+.pm-grid-line {
+    stroke: #cfd8dc;
+    stroke-width: 0.7;
+    opacity: 0.7;
+}
+
+.pm-grid-axis {
+    stroke: #90a4ae;
+    stroke-width: 1;
+    opacity: 0.85;
+}
+
+.pm-axis-tick {
+    fill: #546e7a;
+    font-size: 10px;
+    font-family: monospace;
+}
+
+.pm-axis-label {
+    fill: #607d8b;
+    font-size: 10px;
+    font-family: sans-serif;
+}
+
+.pm-well-circle {
+    fill: #1565c0;
+    fill-opacity: 0.08;
+    stroke: #1565c0;
+    stroke-width: 1.4;
+    stroke-opacity: 0.65;
+}
+
+.pm-well-circle.is-scanning {
+    fill-opacity: 0.04;
+}
+
+.pm-well-label {
+    fill: #1a237e;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: sans-serif;
+    opacity: 0.75;
+}
+
+.pm-tile {
+    fill: #1976d2;
+    fill-opacity: 0.14;
+    stroke: #1976d2;
+    stroke-width: 0.6;
+    stroke-opacity: 0.35;
+    cursor: pointer;
+}
+
+.pm-tile.is-hovered {
+    stroke-width: 1.6;
+    stroke-opacity: 0.95;
+}
+
+.pm-tile.is-locked {
+    cursor: default;
+}
+
+.pm-tile.is-upcoming {
+    fill: #1976d2;
+    fill-opacity: 0.10;
+    stroke: #1976d2;
+    stroke-opacity: 0.24;
+}
+
+.pm-tile.is-done {
+    fill: #2e7d32;
+    fill-opacity: 0.38;
+    stroke: #2e7d32;
+    stroke-opacity: 0.6;
+}
+
+.pm-tile.is-failed {
+    fill: #d32f2f;
+    fill-opacity: 0.65;
+    stroke: #b71c1c;
+    stroke-opacity: 0.95;
+}
+
+.pm-tile.is-active {
+    fill: #1565c0;
+    fill-opacity: 0.75;
+    stroke: #0d47a1;
+    stroke-opacity: 1;
+}
+
+.pm-tile-dot {
+    fill: #1565c0;
+    fill-opacity: 0.65;
+}
+
+.pm-tile-dot.is-upcoming {
+    fill: #1565c0;
+    fill-opacity: 0.35;
+}
+
+.pm-tile-dot.is-done {
+    fill: #1b5e20;
+    fill-opacity: 0.9;
+}
+
+.pm-tile-dot.is-failed {
+    fill: #b71c1c;
+    fill-opacity: 0.95;
+}
+
+.pm-tile-dot.is-active {
+    fill: #ffffff;
+    fill-opacity: 1;
+}
+
+.pm-path-planned {
+    stroke: #1565c0;
+    stroke-width: 1.1;
+    stroke-opacity: 0.32;
+}
+
+.pm-path-traveled {
+    stroke: #2e7d32;
+    stroke-width: 1.7;
+    stroke-opacity: 0.95;
+}
+
+.pm-origin-ring {
+    fill: none;
+    stroke: #2e7d32;
+    stroke-width: 2;
+}
+
+.pm-goto-pin line,
+.pm-goto-pin circle {
+    stroke: #1565c0;
+    stroke-width: 1.5;
+    fill: none;
+}
+
+.pm-goto-pin circle {
+    stroke-dasharray: 2 1.5;
+}
+
+@keyframes pm-cam-pulse-anim {
+    0%, 100% { r: 7; opacity: 0.9; }
+    50% { r: 14; opacity: 0.15; }
+}
+
+.pm-cam-pulse {
+    fill: none;
+    stroke: #d32f2f;
+    stroke-width: 2;
+    animation: pm-cam-pulse-anim 1.5s ease-in-out infinite;
+}
+
+.pm-cam-dot {
+    fill: #d32f2f;
+    stroke: #ffffff;
+    stroke-width: 1.5;
+}
+
+.pm-cam-marker.is-uncertain .pm-cam-pulse {
+    stroke: #ef6c00;
+    stroke-dasharray: 3 2;
+}
+
+.pm-cam-marker.is-uncertain .pm-cam-dot {
+    fill: #ef6c00;
+}
+
+.pm-uncertain-label {
+    fill: #e65100;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: sans-serif;
+}
+
+#plate-map-tooltip {
+    position: absolute;
+    z-index: 10;
+    pointer-events: none;
+    background: rgba(24, 33, 45, 0.92);
+    color: #ffffff;
+    padding: 3px 7px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 11px;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.plate-map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid #e0e8e0;
+    font-size: 11px;
+    color: #455a64;
+}
+
+#plate-map-legend-items {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+
+.pm-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.pm-leg-hint {
+    color: #607d8b;
+    font-style: italic;
+}
+
+.pm-dot,
+.pm-swatch {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+}
+
+.pm-dot {
+    border-radius: 50%;
+}
+
+.pm-swatch {
+    border-radius: 2px;
+}
+
+.pm-dot-cam {
+    background: #d32f2f;
+}
+
+.pm-dot-uncertain {
+    background: #ef6c00;
+}
+
+.pm-dot-origin {
+    border: 2px solid #2e7d32;
+    box-sizing: border-box;
+}
+
+.pm-swatch-done {
+    background: rgba(46, 125, 50, 0.55);
+    border: 1px solid #2e7d32;
+}
+
+.pm-swatch-todo {
+    background: rgba(25, 118, 210, 0.2);
+    border: 1px solid rgba(25, 118, 210, 0.5);
+}
+
+.pm-swatch-fail {
+    background: rgba(211, 47, 47, 0.7);
+    border: 1px solid #b71c1c;
+}
+
+#plate-map-cam-readout {
+    font-family: monospace;
+    font-weight: 600;
+    color: #1b5e20;
+}
+
+#plate-map-cam-readout.is-uncertain {
+    color: #e65100;
+}
+
 #nav-bookmark-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);

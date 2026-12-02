@@ -168,6 +168,19 @@ def nav_state():
     return jsonify(get_navigator().get_public_state())
 
 
+@motion_bp.route("/nav/scan_plan", methods=["GET"])
+def nav_scan_plan():
+    """Return the deterministic 6-well circular scan plan within current soft limits."""
+    nav = get_navigator()
+    plan = nav.plan_multi_well_circular_scan()
+    return jsonify({
+        "wells": plan["wells"],
+        "total_tiles": plan["total_tiles"],
+        "geometry": dict(nav.geometry),
+        "soft_limits": dict(nav.soft_limits),
+    })
+
+
 @motion_bp.route("/nav/zero", methods=["POST"])
 def nav_zero():
     """Set current XY position as (0, 0) (`bottom_left` landmark) and clear uncertainty."""

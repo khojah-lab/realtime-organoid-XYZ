@@ -183,6 +183,18 @@
                 <small>Go = move · Sync = override coords (no motion) · Set = save current pos</small>
             </div>
 
+            <!-- Live 6-Well Plate Position Map & Scan Path Visualizer -->
+            <div id="plate-map-wrapper">
+                <div class="plate-map-stage">
+                    <div id="plate-map-container"></div>
+                    <div id="plate-map-tooltip" hidden></div>
+                </div>
+                <div class="plate-map-legend">
+                    <div id="plate-map-legend-items"></div>
+                    <span id="plate-map-cam-readout">Cam: (+0, +0)</span>
+                </div>
+            </div>
+
             <!-- 2x3 Well Bookmark Grid (Top row first, matching physical plate) -->
             <div id="nav-bookmark-grid">
                 <!-- Populated dynamically by updateNavUI() -->
@@ -332,6 +344,7 @@
      JAVASCRIPT
 ════════════════════════════════════ -->
 <script src="{{ url_for('static', filename='js/socket-log.js') }}"></script>
+<script src="{{ url_for('static', filename='js/plate-map.js') }}"></script>
 <script src="{{ url_for('static', filename='js/stage-motion.js') }}"></script>
 <script src="{{ url_for('static', filename='js/parameters-motors.js') }}"></script>
 <script src="{{ url_for('static', filename='js/scanner-detect.js') }}"></script>

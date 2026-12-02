@@ -57,6 +57,7 @@ scan_status = {
     "last_scheduled_scan": _load_last_scan(_scan_record_files["scheduled"]),
     "next_scan":    "Calculating..." if AUTO_SCAN_ENABLED else "—",
     "current_step": "",
+    "scan_progress": None,
 }
 
 _active_cancel = None
@@ -102,14 +103,24 @@ def finish_scan_status(cancel, stopped_message, result="Failed"):
                 temp.replace(path)
             except OSError as exc:
                 print(f"[SCAN] Could not persist {path.name}: {exc}")
-        scan_status.update(running=False, mode=None, source=None, stopping=False)
+        scan_status.update(running=False, mode=None, source=None, stopping=False, scan_progress=None)
         _active_cancel = None
-        emit_socket_event("scan_status", dict(scan_status))
+        emit_socket_event("scan_status", get_scan_status())
 
 
 def get_scan_status() -> dict:
     """Return a copy of the current scan status dictionary."""
-    return dict(scan_status)
+    snapshot = dict(scan_status)
+    progress = snapshot.get("scan_progress")
+    if isinstance(progress, dict):
+        snapshot["scan_progress"] = {
+            "phase": progress.get("phase"),
+            "current_tile_index": progress.get("current_tile_index"),
+            "completed_indices": list(progress.get("completed_indices", ())),
+            "failed_indices": list(progress.get("failed_indices", ())),
+            "total_tiles": progress.get("total_tiles", 0),
+        }
+    return snapshot
 
 
 def take_scan_photo(chamber_name: str, drive_session=None) -> str | None:
@@ -267,11 +278,20 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
         f"SCAN_6WELL_START     order={','.join(well_order_short)} "
         f"(R={radius}, step={step_x}x{step_y}, {total_tiles} tiles)"
     )
+    completed_indices: list[int] = []
+    failed_indices: list[int] = []
     scan_status["running"] = True
+    scan_status["scan_progress"] = {
+        "phase": "moving_to_zero" if (int(nav.pos["x"]), int(nav.pos["y"])) != (0, 0) else "scanning",
+        "current_tile_index": None,
+        "completed_indices": completed_indices,
+        "failed_indices": failed_indices,
+        "total_tiles": total_tiles,
+    }
     scan_status["current_step"] = (
         f"Starting 6-well scan ({total_tiles} tiles, order: {' → '.join(well_order_short)})..."
     )
-    emit_socket_event("scan_status", scan_status)
+    emit_socket_event("scan_status", get_scan_status())
 
     set_led(True)
     emit_socket_event("led_state", {"state": True})
@@ -330,12 +350,14 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
                         avg = elapsed / tiles_done
                         eta_str = f" · ETA {_format_duration(avg * (total_tiles - tiles_done))}"
 
+                    scan_status["scan_progress"]["phase"] = "scanning"
+                    scan_status["scan_progress"]["current_tile_index"] = tiles_done
                     scan_status["current_step"] = (
                         f"Well {w_idx}/{len(planned_wells)} ({short_id}) · "
                         f"Tile {tiles_done + 1}/{total_tiles} @ ({tx:+d}, {ty:+d}) · "
                         f"{_format_duration(elapsed)} elapsed{eta_str}"
                     )
-                    emit_socket_event("scan_status", scan_status)
+                    emit_socket_event("scan_status", get_scan_status())
 
                     t0 = time.perf_counter()
                     pos = nav.move_to(tx, ty, cancel=cancel)
@@ -360,14 +382,17 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
                     t_cap = time.perf_counter() - t2
                     well_capture_sec += t_cap
                     total_capture_sec += t_cap
+                    tile_idx = tiles_done
                     tiles_done += 1
 
                     if saved_path is not None:
                         captured += 1
                         well_captured += 1
+                        completed_indices.append(tile_idx)
                     else:
                         failed += 1
                         well_failed += 1
+                        failed_indices.append(tile_idx)
 
                 per_well_summary.append({
                     "well": well_name,
@@ -381,8 +406,10 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
                     "capture_sec": round(well_capture_sec, 2),
                 })
 
+            scan_status["scan_progress"]["phase"] = "returning_to_zero"
+            scan_status["scan_progress"]["current_tile_index"] = None
             scan_status["current_step"] = "Returning to (0, 0) landmark..."
-            emit_socket_event("scan_status", scan_status)
+            emit_socket_event("scan_status", get_scan_status())
             t_ret = time.perf_counter()
             pos = nav.move_to(0, 0, cancel=cancel)
             return_to_zero_sec = time.perf_counter() - t_ret

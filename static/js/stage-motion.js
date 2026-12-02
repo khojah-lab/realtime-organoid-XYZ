@@ -73,6 +73,9 @@ function updateNavUI(state) {
             grid.append(card);
         });
     }
+    if (window.PlateMap) {
+        window.PlateMap.updateNavState(state);
+    }
 }
 
 socket.on('nav_state', function(state) {
@@ -128,6 +131,13 @@ $("#btn-nav-stop").click(function() {
     }).fail(function() {
         status.text("Stop unconfirmed. Retry.");
     });
+});
+
+$("#nav-goto-x, #nav-goto-y").on("input", function() {
+    if (!window.PlateMap) return;
+    var tx = parseInt($("#nav-goto-x").val(), 10);
+    var ty = parseInt($("#nav-goto-y").val(), 10);
+    window.PlateMap.setGotoTarget(tx, ty);
 });
 
 $("#btn-nav-goto-xy").click(function() {

@@ -1,0 +1,500 @@
+// =========================
+// 6-WELL PLATE POSITION MAP & LIVE SCAN PATH VISUALIZER
+// =========================
+(function () {
+    "use strict";
+
+    var SVG_NS = "http://www.w3.org/2000/svg";
+    var VIEW_W = 540;
+    var VIEW_H = 290;
+    var PAD = { left: 48, right: 14, top: 12, bottom: 28 };
+
+    var WELL_SHORT_LABELS = {
+        top_left: "TL",
+        top_middle: "TM",
+        top_right: "TR",
+        bottom_left: "BL",
+        bottom_middle: "BM",
+        bottom_right: "BR",
+    };
+
+    var navState = null;
+    var scanRunning = false;
+    var scanProgress = null;
+    var flatTiles = [];
+    var planCacheKey = null;
+    var planFetchInFlight = false;
+    var gotoTarget = null;
+
+    function fmtSigned(val) {
+        var n = parseInt(val || 0, 10);
+        return (n >= 0 ? "+" : "") + n;
+    }
+
+    function svgEl(tag, attrs, text) {
+        var node = document.createElementNS(SVG_NS, tag);
+        if (attrs) {
+            Object.keys(attrs).forEach(function (k) {
+                node.setAttribute(k, attrs[k]);
+            });
+        }
+        if (text !== undefined && text !== null) {
+            node.textContent = text;
+        }
+        return node;
+    }
+
+    function computePlanKey(state) {
+        if (!state) return null;
+        return JSON.stringify({
+            l: state.soft_limits || null,
+            g: state.geometry || null,
+            b: state.bookmarks || null,
+        });
+    }
+
+    function fetchScanPlan(expectedKey) {
+        if (planFetchInFlight) return;
+        planFetchInFlight = true;
+        $.getJSON("/nav/scan_plan")
+            .done(function (plan) {
+                var tiles = [];
+                if (plan && Array.isArray(plan.wells)) {
+                    plan.wells.forEach(function (wellEntry) {
+                        var wellName = wellEntry.well;
+                        var shortId = wellEntry.short_id || wellName;
+                        (wellEntry.tiles || []).forEach(function (t) {
+                            tiles.push({
+                                well: wellName,
+                                short_id: shortId,
+                                x: t.x,
+                                y: t.y,
+                            });
+                        });
+                    });
+                }
+                flatTiles = tiles;
+                planCacheKey = expectedKey;
+                render();
+            })
+            .always(function () {
+                planFetchInFlight = false;
+                var latestKey = computePlanKey(navState);
+                if (latestKey && latestKey !== planCacheKey) {
+                    fetchScanPlan(latestKey);
+                }
+            });
+    }
+
+    function chooseGridStep(span) {
+        if (span <= 2500) return 500;
+        if (span <= 12000) return 1000;
+        return 2000;
+    }
+
+    function renderLegend(cam, isUncertain) {
+        var readout = document.getElementById("plate-map-cam-readout");
+        var legend = document.getElementById("plate-map-legend-items");
+        if (readout) {
+            readout.textContent =
+                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ")" +
+                (isUncertain ? " ⚠" : "");
+            readout.classList.toggle("is-uncertain", !!isUncertain);
+        }
+        if (!legend) return;
+
+        if (scanRunning) {
+            legend.innerHTML =
+                '<span class="pm-leg-item"><span class="pm-dot pm-dot-cam"></span>Camera</span>' +
+                '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-done"></span>Scanned</span>' +
+                '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-todo"></span>Upcoming</span>' +
+                '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-fail"></span>Failed</span>';
+        } else {
+            var camDotClass = isUncertain ? "pm-dot pm-dot-uncertain" : "pm-dot pm-dot-cam";
+            legend.innerHTML =
+                '<span class="pm-leg-item"><span class="' + camDotClass + '"></span>Camera' +
+                (isUncertain ? " (Uncertain)" : "") + '</span>' +
+                '<span class="pm-leg-item"><span class="pm-dot pm-dot-origin"></span>Origin (0,0)</span>' +
+                '<span class="pm-leg-item pm-leg-hint">Click a tile to fill Go to XY</span>';
+        }
+    }
+
+    function render() {
+        var container = document.getElementById("plate-map-container");
+        var tooltip = document.getElementById("plate-map-tooltip");
+        if (!container || !navState || !navState.soft_limits) return;
+
+        var lims = navState.soft_limits;
+        var geom = navState.geometry || { well_radius_steps: 1700, step_x: 300, step_y: 300 };
+        var bookmarks = navState.bookmarks || {};
+        var cam = navState.current_position || { x: 0, y: 0 };
+        var isUncertain = !!navState.position_uncertain;
+
+        var spanX = Math.max(1, lims.max_x - lims.min_x);
+        var spanY = Math.max(1, lims.max_y - lims.min_y);
+        var plotW = VIEW_W - PAD.left - PAD.right;
+        var plotH = VIEW_H - PAD.top - PAD.bottom;
+        var scale = Math.min(plotW / spanX, plotH / spanY);
+        var drawW = spanX * scale;
+        var drawH = spanY * scale;
+        var ox = PAD.left + (plotW - drawW) / 2;
+        var oy = PAD.top + (plotH - drawH) / 2;
+
+        function toSvgX(x) { return ox + (x - lims.min_x) * scale; }
+        function toSvgY(y) { return oy + (lims.max_y - y) * scale; }
+
+        container.innerHTML = "";
+        if (tooltip) tooltip.hidden = true;
+
+        var svg = svgEl("svg", {
+            viewBox: "0 0 " + VIEW_W + " " + VIEW_H,
+            class: "plate-map-svg",
+            role: "img",
+            "aria-label": "6-well plate camera position map",
+        });
+
+        var defs = svgEl("defs");
+        var clip = svgEl("clipPath", { id: "plate-soft-limit-clip" });
+        clip.appendChild(svgEl("rect", { x: ox, y: oy, width: drawW, height: drawH }));
+        defs.appendChild(clip);
+        svg.appendChild(defs);
+
+        // Soft-limit interior plot box
+        svg.appendChild(svgEl("rect", {
+            x: ox,
+            y: oy,
+            width: drawW,
+            height: drawH,
+            class: "pm-plot-bg",
+        }));
+
+        // Coordinate gridlines & axis ticks (always visible)
+        var gridG = svgEl("g", { "pointer-events": "none" });
+        var stepX = chooseGridStep(spanX);
+        var startGx = Math.ceil(lims.min_x / stepX) * stepX;
+        for (var gx = startGx; gx <= lims.max_x; gx += stepX) {
+            var sx = toSvgX(gx);
+            gridG.appendChild(svgEl("line", {
+                x1: sx, y1: oy, x2: sx, y2: oy + drawH,
+                class: gx === 0 ? "pm-grid-axis" : "pm-grid-line",
+            }));
+            if (gx % (stepX * 2) === 0 || gx === 0) {
+                gridG.appendChild(svgEl("text", {
+                    x: sx, y: oy + drawH + 13,
+                    "text-anchor": "middle",
+                    class: "pm-axis-tick",
+                }, String(gx)));
+            }
+        }
+
+        var stepY = chooseGridStep(spanY);
+        var startGy = Math.ceil(lims.min_y / stepY) * stepY;
+        for (var gy = startGy; gy <= lims.max_y; gy += stepY) {
+            var sy = toSvgY(gy);
+            gridG.appendChild(svgEl("line", {
+                x1: ox, y1: sy, x2: ox + drawW, y2: sy,
+                class: gy === 0 ? "pm-grid-axis" : "pm-grid-line",
+            }));
+            if (gy % (stepY * 2) === 0 || gy === 0) {
+                gridG.appendChild(svgEl("text", {
+                    x: ox - 5, y: sy + 3.5,
+                    "text-anchor": "end",
+                    class: "pm-axis-tick",
+                }, fmtSigned(gy)));
+            }
+        }
+        svg.appendChild(gridG);
+
+        // Bottom axis label
+        svg.appendChild(svgEl("text", {
+            x: ox + drawW / 2,
+            y: VIEW_H - 3,
+            "text-anchor": "middle",
+            "pointer-events": "none",
+            class: "pm-axis-label",
+        }, "Stage X (steps) · Soft limits X[" + lims.min_x + ", " + lims.max_x + "] Y[" + lims.min_y + ", " + lims.max_y + "]"));
+
+        // Clipped plate layer (strictly within soft limits)
+        var clipped = svgEl("g", { "clip-path": "url(#plate-soft-limit-clip)" });
+
+        // 6 well circles
+        var rPx = (geom.well_radius_steps || 1700) * scale;
+        Object.keys(bookmarks).forEach(function (name) {
+            var coords = bookmarks[name];
+            if (!Array.isArray(coords) || coords.length < 2) return;
+            clipped.appendChild(svgEl("circle", {
+                cx: toSvgX(coords[0]),
+                cy: toSvgY(coords[1]),
+                r: rPx,
+                "pointer-events": "none",
+                class: scanRunning ? "pm-well-circle is-scanning" : "pm-well-circle",
+            }));
+        });
+
+        // Build lookup sets for live scan progress
+        var completedSet = {};
+        var failedSet = {};
+        var activeIdx = null;
+        var lastTraveledIdx = -1;
+        var phase = null;
+
+        if (scanRunning && scanProgress) {
+            phase = scanProgress.phase || null;
+            if (typeof scanProgress.current_tile_index === "number") {
+                activeIdx = scanProgress.current_tile_index;
+                lastTraveledIdx = Math.max(lastTraveledIdx, activeIdx);
+            }
+            (scanProgress.completed_indices || []).forEach(function (idx) {
+                completedSet[idx] = true;
+                if (idx > lastTraveledIdx) lastTraveledIdx = idx;
+            });
+            (scanProgress.failed_indices || []).forEach(function (idx) {
+                failedSet[idx] = true;
+                if (idx > lastTraveledIdx) lastTraveledIdx = idx;
+            });
+        }
+
+        // Reachable tile coordinate grid (always shown within soft limits)
+        var tileW = (geom.step_x || 300) * scale;
+        var tileH = (geom.step_y || 300) * scale;
+        var tilesG = svgEl("g");
+
+        flatTiles.forEach(function (tile, idx) {
+            var tileClass = "pm-tile";
+            var dotClass = "pm-tile-dot";
+
+            if (scanRunning) {
+                tileClass += " is-locked";
+                if (idx === activeIdx) {
+                    tileClass += " is-active";
+                    dotClass += " is-active";
+                } else if (failedSet[idx]) {
+                    tileClass += " is-failed";
+                    dotClass += " is-failed";
+                } else if (completedSet[idx]) {
+                    tileClass += " is-done";
+                    dotClass += " is-done";
+                } else {
+                    tileClass += " is-upcoming";
+                    dotClass += " is-upcoming";
+                }
+            }
+
+            var tx = toSvgX(tile.x);
+            var ty = toSvgY(tile.y);
+            tilesG.appendChild(svgEl("rect", {
+                x: tx - tileW / 2,
+                y: ty - tileH / 2,
+                width: tileW,
+                height: tileH,
+                class: tileClass,
+                "data-idx": String(idx),
+            }));
+            tilesG.appendChild(svgEl("circle", {
+                cx: tx,
+                cy: ty,
+                r: "1.3",
+                "pointer-events": "none",
+                class: dotClass,
+            }));
+        });
+        clipped.appendChild(tilesG);
+
+        // Snake path overlay (ONLY during scanning)
+        if (scanRunning && flatTiles.length > 0) {
+            var plannedPts = [[0, 0]];
+            flatTiles.forEach(function (t) { plannedPts.push([t.x, t.y]); });
+            plannedPts.push([0, 0]);
+            var plannedStr = plannedPts.map(function (p) {
+                return toSvgX(p[0]).toFixed(1) + "," + toSvgY(p[1]).toFixed(1);
+            }).join(" ");
+
+            clipped.appendChild(svgEl("polyline", {
+                points: plannedStr,
+                fill: "none",
+                "pointer-events": "none",
+                class: "pm-path-planned",
+            }));
+
+            if (lastTraveledIdx >= 0) {
+                var traveledPts = [[0, 0]];
+                for (var i = 0; i <= lastTraveledIdx && i < flatTiles.length; i++) {
+                    traveledPts.push([flatTiles[i].x, flatTiles[i].y]);
+                }
+                if (phase === "returning_to_zero") {
+                    traveledPts.push([0, 0]);
+                }
+                var traveledStr = traveledPts.map(function (p) {
+                    return toSvgX(p[0]).toFixed(1) + "," + toSvgY(p[1]).toFixed(1);
+                }).join(" ");
+
+                clipped.appendChild(svgEl("polyline", {
+                    points: traveledStr,
+                    fill: "none",
+                    "pointer-events": "none",
+                    class: "pm-path-traveled",
+                }));
+            }
+        }
+
+        svg.appendChild(clipped);
+
+        // Well labels (positioned inside the visible soft-limit area)
+        Object.keys(bookmarks).forEach(function (name) {
+            var coords = bookmarks[name];
+            if (!Array.isArray(coords) || coords.length < 2) return;
+            var labelText = WELL_SHORT_LABELS[name] || name;
+            var lx = Math.max(lims.min_x + 380, Math.min(lims.max_x - 380, coords[0]));
+            var offsetY = name.indexOf("top") === 0 ? 1820 : -180;
+            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + offsetY));
+            svg.appendChild(svgEl("text", {
+                x: toSvgX(lx),
+                y: toSvgY(ly),
+                "text-anchor": "middle",
+                "pointer-events": "none",
+                class: "pm-well-label",
+            }, labelText));
+        });
+
+        // Origin (0, 0) landmark ring (if within soft limits)
+        if (0 >= lims.min_x && 0 <= lims.max_x && 0 >= lims.min_y && 0 <= lims.max_y) {
+            svg.appendChild(svgEl("circle", {
+                cx: toSvgX(0),
+                cy: toSvgY(0),
+                r: "5",
+                "pointer-events": "none",
+                class: "pm-origin-ring",
+            }));
+        }
+
+        // Target preview pin (idle only)
+        if (!scanRunning && gotoTarget) {
+            var gxClamped = Math.max(lims.min_x, Math.min(lims.max_x, gotoTarget.x));
+            var gyClamped = Math.max(lims.min_y, Math.min(lims.max_y, gotoTarget.y));
+            var ptx = toSvgX(gxClamped);
+            var pty = toSvgY(gyClamped);
+            var pinG = svgEl("g", { "pointer-events": "none", class: "pm-goto-pin" });
+            pinG.appendChild(svgEl("line", { x1: ptx - 6, y1: pty, x2: ptx + 6, y2: pty }));
+            pinG.appendChild(svgEl("line", { x1: ptx, y1: pty - 6, x2: ptx, y2: pty + 6 }));
+            pinG.appendChild(svgEl("circle", { cx: ptx, cy: pty, r: "4" }));
+            svg.appendChild(pinG);
+        }
+
+        // Live camera position marker
+        var camX = Math.max(lims.min_x, Math.min(lims.max_x, cam.x));
+        var camY = Math.max(lims.min_y, Math.min(lims.max_y, cam.y));
+        var cx = toSvgX(camX);
+        var cy = toSvgY(camY);
+        var camG = svgEl("g", {
+            "pointer-events": "none",
+            class: isUncertain ? "pm-cam-marker is-uncertain" : "pm-cam-marker",
+        });
+        camG.appendChild(svgEl("circle", { cx: cx, cy: cy, r: "9", class: "pm-cam-pulse" }));
+        camG.appendChild(svgEl("circle", { cx: cx, cy: cy, r: "4.5", class: "pm-cam-dot" }));
+        if (isUncertain) {
+            var warnAnchor = cx > ox + drawW - 80 ? "end" : "start";
+            var warnDx = warnAnchor === "end" ? -10 : 10;
+            camG.appendChild(svgEl("text", {
+                x: cx + warnDx,
+                y: Math.max(oy + 12, cy - 8),
+                "text-anchor": warnAnchor,
+                class: "pm-uncertain-label",
+            }, "⚠ Uncertain"));
+        }
+        svg.appendChild(camG);
+
+        // Tile-only hover & idle click-to-fill interaction
+        var hoveredTile = null;
+        function clearHover() {
+            if (hoveredTile) {
+                hoveredTile.classList.remove("is-hovered");
+                hoveredTile = null;
+            }
+            if (tooltip) tooltip.hidden = true;
+        }
+
+        svg.addEventListener("mousemove", function (e) {
+            var target = e.target;
+            if (!target || !target.classList || !target.classList.contains("pm-tile")) {
+                clearHover();
+                return;
+            }
+            if (hoveredTile && hoveredTile !== target) {
+                hoveredTile.classList.remove("is-hovered");
+            }
+            hoveredTile = target;
+            hoveredTile.classList.add("is-hovered");
+
+            if (!tooltip) return;
+            var idx = parseInt(target.getAttribute("data-idx"), 10);
+            var tile = flatTiles[idx];
+            if (!tile) return;
+
+            var text = tile.well + " · (" + fmtSigned(tile.x) + ", " + fmtSigned(tile.y) + ")";
+            if (scanRunning) {
+                text += " · #" + (idx + 1) + "/" + flatTiles.length;
+            }
+            tooltip.textContent = text;
+            tooltip.hidden = false;
+
+            var wrapRect = container.getBoundingClientRect();
+            var relX = e.clientX - wrapRect.left;
+            var relY = e.clientY - wrapRect.top;
+            var left = Math.min(wrapRect.width - tooltip.offsetWidth - 6, Math.max(6, relX + 12));
+            var top = Math.max(4, relY - 26);
+            tooltip.style.left = left + "px";
+            tooltip.style.top = top + "px";
+        });
+
+        svg.addEventListener("mouseleave", clearHover);
+
+        svg.addEventListener("click", function (e) {
+            if (scanRunning) return;
+            var target = e.target;
+            if (!target || !target.classList || !target.classList.contains("pm-tile")) return;
+            var idx = parseInt(target.getAttribute("data-idx"), 10);
+            var tile = flatTiles[idx];
+            if (!tile) return;
+
+            gotoTarget = { x: tile.x, y: tile.y };
+            var xInput = document.getElementById("nav-goto-x");
+            var yInput = document.getElementById("nav-goto-y");
+            if (xInput) xInput.value = tile.x;
+            if (yInput) yInput.value = tile.y;
+            render();
+        });
+
+        container.appendChild(svg);
+        renderLegend(cam, isUncertain);
+    }
+
+    window.PlateMap = {
+        updateNavState: function (state) {
+            if (!state) return;
+            navState = state;
+            var nextKey = computePlanKey(state);
+            if (nextKey && nextKey !== planCacheKey) {
+                fetchScanPlan(nextKey);
+            }
+            render();
+        },
+        updateScanStatus: function (msg) {
+            if (!msg) return;
+            scanRunning = !!msg.running;
+            scanProgress = msg.scan_progress || null;
+            if (scanRunning && navState && !flatTiles.length) {
+                var key = computePlanKey(navState);
+                if (key) fetchScanPlan(key);
+            }
+            render();
+        },
+        setGotoTarget: function (x, y) {
+            if (Number.isFinite(x) && Number.isFinite(y)) {
+                gotoTarget = { x: Math.round(x), y: Math.round(y) };
+            } else {
+                gotoTarget = null;
+            }
+            render();
+        },
+    };
+})();

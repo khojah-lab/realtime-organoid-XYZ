@@ -238,6 +238,80 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(report["status"], "stopped")
             self.assertEqual(report["tiles_captured"], 3)
 
+    def test_nav_scan_plan_endpoint_returns_plan_geometry_and_limits(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            with mock.patch.object(motion_routes, "get_navigator", return_value=nav):
+                resp = app.test_client().get("/nav/scan_plan")
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.get_json()
+        self.assertEqual(payload["total_tiles"], 535)
+        self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
+        self.assertEqual(payload["soft_limits"], nav.soft_limits)
+        self.assertEqual(payload["geometry"], nav.geometry)
+
+    def test_scan_progress_tracks_completed_failed_and_resets_on_finish(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            nav = self._make_nav(tmp)
+            nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
+
+            timing_dir = tmp / "timing_data"
+            emitted_status: list[dict] = []
+            cancel = scanner.reserve_scan("six_chamber", source="manual")
+            self.assertIsNotNone(cancel)
+            capture_calls = {"n": 0}
+
+            def capture_with_one_failure(sid, short_id, x, y, *, max_retries=2):
+                idx = capture_calls["n"]
+                capture_calls["n"] += 1
+                if idx == 1:
+                    return None
+                return str(tmp / f"{short_id}_{x}_{y}.jpg")
+
+            with (
+                mock.patch.object(scanner, "get_navigator", return_value=nav),
+                mock.patch.object(scanner, "set_led"),
+                mock.patch.object(scanner, "_capture_tile_photo", side_effect=capture_with_one_failure),
+                mock.patch.object(
+                    scanner,
+                    "emit_socket_event",
+                    side_effect=lambda ev, data: emitted_status.append(data) if ev == "scan_status" else None,
+                ),
+            ):
+                try:
+                    scanner._run_scan("scan_sid_progress", cancel, timing_dir=timing_dir)
+                finally:
+                    scanner.finish_scan_status(cancel, "stopped", "ok")
+
+            progress_events = [s["scan_progress"] for s in emitted_status if s.get("scan_progress")]
+            self.assertTrue(progress_events)
+            tile_events = [
+                p for p in progress_events
+                if p["phase"] == "scanning" and p["current_tile_index"] is not None
+            ]
+            self.assertEqual(tile_events[0]["current_tile_index"], 0)
+            self.assertEqual(tile_events[-1]["current_tile_index"], 29)
+            self.assertEqual(tile_events[0]["total_tiles"], 30)
+
+            returning_events = [p for p in progress_events if p["phase"] == "returning_to_zero"]
+            self.assertEqual(len(returning_events), 1)
+            self.assertIsNone(returning_events[0]["current_tile_index"])
+            self.assertEqual(returning_events[0]["failed_indices"], [1])
+            self.assertEqual(len(returning_events[0]["completed_indices"]), 29)
+            self.assertNotIn(1, returning_events[0]["completed_indices"])
+
+            # Final emitted status after finish_scan_status resets scan_progress to None
+            self.assertIsNone(emitted_status[-1]["scan_progress"])
+            self.assertIsNone(scanner.get_scan_status()["scan_progress"])
+
 
 if __name__ == "__main__":
     unittest.main()
