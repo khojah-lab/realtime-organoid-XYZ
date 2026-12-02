@@ -102,11 +102,11 @@ class StageNavigator:
             },
             "bookmarks": {
                 "bottom_left": [0, 0],
-                "bottom_middle": [4050, 0],
-                "bottom_right": [8100, 0],
-                "top_left": [0, 4250],
-                "top_middle": [4050, 4250],
-                "top_right": [8100, 4250],
+                "bottom_middle": [4000, 0],
+                "bottom_right": [8000, 0],
+                "top_left": [0, 4000],
+                "top_middle": [4000, 4000],
+                "top_right": [8000, 4000],
             },
             "geometry": {
                 "well_radius_steps": 1700,

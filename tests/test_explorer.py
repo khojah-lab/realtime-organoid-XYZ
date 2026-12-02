@@ -59,9 +59,9 @@ class ExplorerTests(unittest.TestCase):
             _write_tile(img_dir / f"bl_-600_-1200_{t0:%Y%m%d_%H%M%S}.jpg", (200, 200, 200), circle_r=0)
             _write_tile(img_dir / f"bl_-600_-1200_{t1:%Y%m%d_%H%M%S}.jpg", (200, 200, 200), circle_r=0)
 
-            # Growing organoid tile in top_middle at (4050, 4250)
-            _write_tile(img_dir / f"tm_4050_4250_{t0:%Y%m%d_%H%M%S}.jpg", (210, 210, 210), circle_r=8)
-            _write_tile(img_dir / f"tm_4050_4250_{t1:%Y%m%d_%H%M%S}.jpg", (210, 210, 210), circle_r=44)
+            # Growing organoid tile in top_middle at (4000, 4000)
+            _write_tile(img_dir / f"tm_4000_4000_{t0:%Y%m%d_%H%M%S}.jpg", (210, 210, 210), circle_r=8)
+            _write_tile(img_dir / f"tm_4000_4000_{t1:%Y%m%d_%H%M%S}.jpg", (210, 210, 210), circle_r=44)
 
             idx = reset_explorer_index(image_dir=img_dir, cache_dir=cache_dir)
             manifest = idx.build(force=True)
@@ -72,7 +72,7 @@ class ExplorerTests(unittest.TestCase):
             self.assertEqual(manifest["scans"][1]["elapsed_hours"], 1.0)
 
             # Growing organoid coordinate must outrank the static coordinate
-            tm_score = manifest["activity_scores"]["top_middle|4050,4250"]
+            tm_score = manifest["activity_scores"]["top_middle|4000,4000"]
             bl_score = manifest["activity_scores"]["bottom_left|-600,-1200"]
             self.assertGreater(tm_score, bl_score)
             self.assertEqual(manifest["top_active"][0]["well"], "top_middle")

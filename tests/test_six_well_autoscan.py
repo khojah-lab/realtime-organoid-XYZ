@@ -65,7 +65,7 @@ class SixWellAutoscanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan_a = nav.plan_multi_well_circular_scan()
-            nav.pos["x"], nav.pos["y"] = 8100, 4250
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
             plan_b = nav.plan_multi_well_circular_scan()
 
             self.assertEqual(
@@ -78,7 +78,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 178300)
+            self.assertEqual(total_steps, 177600)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -86,13 +86,13 @@ class SixWellAutoscanTests(unittest.TestCase):
             "bottom_left/-600_-1200/2026-12-01/bl_-600_-1200_20261201_180000.jpg",
         )
         self.assertEqual(
-            cloud_storage.object_key("tm_4050_4250_20261201_230000.jpg"),
-            "top_middle/4050_4250/2026-12-01/tm_4050_4250_20261201_230000.jpg",
+            cloud_storage.object_key("tm_4000_4000_20261201_230000.jpg"),
+            "top_middle/4000_4000/2026-12-01/tm_4000_4000_20261201_230000.jpg",
         )
         self.assertIsNone(cloud_storage.object_key("invalid_name.jpg"))
         self.assertEqual(
-            drive_backup.parse_tile_name("br_8100_0_20261201_090000.jpg"),
-            ("bottom_right", "8100_0", "2026-12-01"),
+            drive_backup.parse_tile_name("br_8000_0_20261201_090000.jpg"),
+            ("bottom_right", "8000_0", "2026-12-01"),
         )
         self.assertEqual(storage_manager.RETENTION_HOURS, 24)
         self.assertEqual(storage_manager.RETENTION, 24 * 3600)
@@ -159,7 +159,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             tmp = Path(d).resolve()
             nav = self._make_nav(tmp)
             nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
-            nav.pos["x"], nav.pos["y"] = 8100, 4250
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
 
             timing_dir = tmp / "timing_data"
             captured_names: list[str] = []
@@ -199,7 +199,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             report = json.loads(reports[0].read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["storage_scan_id"], "scan_sid_1")
-            self.assertEqual(report["initial_position"], {"x": 8100, "y": 4250})
+            self.assertEqual(report["initial_position"], {"x": 8000, "y": 4000})
             self.assertEqual(report["start_position"], {"x": 0, "y": 0})
             self.assertEqual(report["well_order"], ["bl", "bm", "br", "tr", "tm", "tl"])
             self.assertEqual(report["tiles_captured"], 30)
@@ -271,12 +271,12 @@ class SixWellAutoscanTests(unittest.TestCase):
                 mock.patch.object(motion_routes, "get_navigator", return_value=nav),
                 mock.patch.object(motion_routes, "get_scan_status", return_value={"running": False}),
             ):
-                resp = app.test_client().post("/nav/set_position", json={"x": 4050, "y": 4250})
+                resp = app.test_client().post("/nav/set_position", json={"x": 4000, "y": 4000})
 
             self.assertEqual(resp.status_code, 200)
             payload = resp.get_json()
-            self.assertEqual(payload["current_position"]["x"], 4050)
-            self.assertEqual(payload["current_position"]["y"], 4250)
+            self.assertEqual(payload["current_position"]["x"], 4000)
+            self.assertEqual(payload["current_position"]["y"], 4000)
             self.assertFalse(payload["position_uncertain"])
 
             with (
