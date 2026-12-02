@@ -32,6 +32,7 @@ from hardware import stepper_motors
 from services.telemetry import emit_socket_event, log_event
 
 DEFAULT_STATE_PATH = BASE_DIR / "state" / "stage_position.json"
+LIVE_POSITION_EMIT_INTERVAL_SEC = 0.2
 WELL_SHORT_IDS: dict[str, str] = {
     "bottom_left": "bl",
     "bottom_middle": "bm",
@@ -350,6 +351,7 @@ class StageNavigator:
                 return signed_steps
 
             resolved_dir = stepper_motors.resolve_stepper_direction(direction_str)
+            last_emit = time.monotonic()
             for _ in range(steps):
                 if interrupted or (cancel and cancel.is_set()):
                     break
@@ -357,6 +359,10 @@ class StageNavigator:
                     m.onestep(direction=resolved_dir, style=stepper.SINGLE)
                 completed += 1
                 self.pos[axis] += sign
+                now = time.monotonic()
+                if now - last_emit >= LIVE_POSITION_EMIT_INTERVAL_SEC:
+                    emit_socket_event("nav_state", self.get_public_state())
+                    last_emit = now
                 time.sleep(self.step_delay)
         finally:
             for m in motors:

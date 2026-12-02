@@ -24,6 +24,7 @@
     var planCacheKey = null;
     var planFetchInFlight = false;
     var gotoTarget = null;
+    var liveSvgRefs = null;
 
     function fmtSigned(val) {
         var n = parseInt(val || 0, 10);
@@ -402,19 +403,37 @@
             "pointer-events": "none",
             class: isUncertain ? "pm-cam-marker is-uncertain" : "pm-cam-marker",
         });
-        camG.appendChild(svgEl("circle", { cx: cx, cy: cy, r: "9", class: "pm-cam-pulse" }));
-        camG.appendChild(svgEl("circle", { cx: cx, cy: cy, r: "4.5", class: "pm-cam-dot" }));
+        var pulseEl = svgEl("circle", { cx: cx, cy: cy, r: "9", class: "pm-cam-pulse" });
+        var dotEl = svgEl("circle", { cx: cx, cy: cy, r: "4.5", class: "pm-cam-dot" });
+        var warnEl = null;
+        camG.appendChild(pulseEl);
+        camG.appendChild(dotEl);
         if (isUncertain) {
             var warnAnchor = cx > ox + drawW - 80 ? "end" : "start";
             var warnDx = warnAnchor === "end" ? -10 : 10;
-            camG.appendChild(svgEl("text", {
+            warnEl = svgEl("text", {
                 x: cx + warnDx,
                 y: Math.max(oy + 12, cy - 8),
                 "text-anchor": warnAnchor,
                 class: "pm-uncertain-label",
-            }, "⚠ Uncertain"));
+            }, "⚠ Uncertain");
+            camG.appendChild(warnEl);
         }
         svg.appendChild(camG);
+
+        liveSvgRefs = {
+            planKey: computePlanKey(navState),
+            isUncertain: isUncertain,
+            lims: lims,
+            ox: ox,
+            oy: oy,
+            drawW: drawW,
+            toSvgX: toSvgX,
+            toSvgY: toSvgY,
+            pulseEl: pulseEl,
+            dotEl: dotEl,
+            warnEl: warnEl,
+        };
 
         // Tile-only hover & idle click-to-fill interaction
         var hoveredTile = null;
@@ -487,13 +506,52 @@
         renderLegend(cam, isUncertain);
     }
 
+    function updateCameraMarkerInPlace(cam, isUncertain) {
+        if (!liveSvgRefs || !cam) return false;
+        var lims = liveSvgRefs.lims;
+        var camX = Math.max(lims.min_x, Math.min(lims.max_x, cam.x));
+        var camY = Math.max(lims.min_y, Math.min(lims.max_y, cam.y));
+        var cx = liveSvgRefs.toSvgX(camX);
+        var cy = liveSvgRefs.toSvgY(camY);
+
+        liveSvgRefs.pulseEl.setAttribute("cx", cx);
+        liveSvgRefs.pulseEl.setAttribute("cy", cy);
+        liveSvgRefs.dotEl.setAttribute("cx", cx);
+        liveSvgRefs.dotEl.setAttribute("cy", cy);
+        if (liveSvgRefs.warnEl) {
+            var warnAnchor = cx > liveSvgRefs.ox + liveSvgRefs.drawW - 80 ? "end" : "start";
+            var warnDx = warnAnchor === "end" ? -10 : 10;
+            liveSvgRefs.warnEl.setAttribute("x", cx + warnDx);
+            liveSvgRefs.warnEl.setAttribute("y", Math.max(liveSvgRefs.oy + 12, cy - 8));
+            liveSvgRefs.warnEl.setAttribute("text-anchor", warnAnchor);
+        }
+
+        var readout = document.getElementById("plate-map-cam-readout");
+        if (readout) {
+            readout.textContent =
+                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ")" +
+                (isUncertain ? " ⚠" : "");
+            readout.classList.toggle("is-uncertain", !!isUncertain);
+        }
+        return true;
+    }
+
     window.PlateMap = {
         updateNavState: function (state) {
             if (!state) return;
             navState = state;
             var nextKey = computePlanKey(state);
+            var isUncertain = !!state.position_uncertain;
             if (nextKey && nextKey !== planCacheKey) {
                 fetchScanPlan(nextKey);
+            }
+            if (
+                liveSvgRefs &&
+                liveSvgRefs.planKey === nextKey &&
+                liveSvgRefs.isUncertain === isUncertain &&
+                updateCameraMarkerInPlace(state.current_position || { x: 0, y: 0 }, isUncertain)
+            ) {
+                return;
             }
             render();
         },
