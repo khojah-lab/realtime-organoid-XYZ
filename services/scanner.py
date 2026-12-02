@@ -63,12 +63,18 @@ scan_status = {
 _active_cancel = None
 _scheduler_started = False
 _scan_lock = threading.Lock()
+autofocus_lock = threading.Lock()
+
+
+def reserve_autofocus():
+    with _scan_lock:
+        return _active_cancel is None and autofocus_lock.acquire(blocking=False)
 
 
 def reserve_scan(mode, *, source="manual"):
     global _active_cancel
     with _scan_lock:
-        if _active_cancel is not None:
+        if _active_cancel is not None or autofocus_lock.locked():
             return None
         _active_cancel = threading.Event()
         scan_status.update(running=True, mode=mode, source=source, stopping=False, current_step="Starting scan...")

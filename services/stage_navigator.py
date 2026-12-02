@@ -91,6 +91,8 @@ class StageNavigator:
         self.state: dict = {
             "updated_at": None,
             "focus_saved": False,
+            "focus_z": 0,
+            "focus_score": None,
             "in_motion": False,
             "position_uncertain": False,
             "current_position": {"x": 0, "y": 0, "z": 0},
@@ -134,6 +136,8 @@ class StageNavigator:
                 self.state["in_motion"] = bool(loaded.get("in_motion", False))
                 self.state["position_uncertain"] = bool(loaded.get("position_uncertain", False))
                 self.state["focus_saved"] = loaded.get("focus_saved") is True
+                self.state["focus_z"] = loaded.get("focus_z", 0)
+                self.state["focus_score"] = loaded.get("focus_score")
                 self.state["updated_at"] = loaded.get("updated_at")
 
             # Detect hard crash / power loss mid-move
@@ -160,6 +164,8 @@ class StageNavigator:
                 "in_motion": self.state["in_motion"],
                 "position_uncertain": self.state["position_uncertain"],
                 "focus_saved": self.state["focus_saved"],
+                "focus_z": self.state["focus_z"],
+                "focus_score": self.state["focus_score"],
                 "current_position": dict(self.state["current_position"]),
                 "soft_limits": dict(self.state["soft_limits"]),
                 "bookmarks": {k: list(v) for k, v in self.state["bookmarks"].items()},
@@ -228,13 +234,45 @@ class StageNavigator:
     def set_focus_zero(self):
         with self._lock:
             self.pos["z"] = 0
+            self.state.update(focus_z=0, focus_score=None)
             self.state["focus_saved"] = True
             self.save_state()
 
     def return_to_focus(self):
         if not self.state["focus_saved"]:
             raise ValueError("Set the current focus height first.")
-        self._step_axis("z", -self.pos["z"])
+        self._step_axis("z", self.state["focus_z"] - self.pos["z"])
+
+    def autofocus(self, capture_frame):
+        """Measure Laplacian variance at the calibration sweep's Z offsets."""
+        import cv2
+
+        if self.state["position_uncertain"]:
+            raise ValueError("Confirm the stage position before autofocusing.")
+        start = self.pos["z"]
+        scores = {}
+        for offset in range(-150, 151, 25):
+            height = start + offset
+            self._step_axis("z", height - self.pos["z"])
+            time.sleep(max(0.1, self.geometry["move_settle_sec"]))
+            try:
+                frame = capture_frame(require_new=True)
+                if frame is None or frame.size == 0:
+                    raise RuntimeError("No fresh camera frame. Check the camera and retry.")
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                scores[height] = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+            except Exception:
+                self._step_axis("z", start - self.pos["z"])
+                raise
+
+        if max(scores.values()) == min(scores.values()):
+            self._step_axis("z", start - self.pos["z"])
+            raise ValueError("Sharpness was identical at every height. Check illumination and sample detail.")
+        best = max(scores, key=lambda height: (scores[height], -abs(height - start)))
+        self._step_axis("z", best - self.pos["z"])
+        with self._lock:
+            self.state.update(focus_saved=True, focus_z=best, focus_score=scores[best])
+            self.save_state()
 
     def set_origin(self) -> dict[str, int]:
         """

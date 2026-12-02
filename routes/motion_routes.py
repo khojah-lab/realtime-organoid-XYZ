@@ -7,11 +7,13 @@ camera zoom/focus/autofocus adjustments.
 ────────────────────────────────────────────────────────────────
 """
 
+from contextlib import ExitStack
 import threading
 import time
 from flask import Blueprint, jsonify, request
 
 from config import DEFAULT_MANUAL_STEPS
+from hardware.camera import capture_fresh_bgr_frame
 from hardware.dc_motors import (
     get_motor_states,
     set_all_motors,
@@ -21,7 +23,7 @@ from hardware.dc_motors import (
 )
 from hardware.stepper_motors import release_all
 from routes.main_routes import system_params
-from services.scanner import get_scan_status, request_scan_stop
+from services.scanner import autofocus_lock, get_scan_status, request_scan_stop, reserve_autofocus
 from services.stage_navigator import get_navigator
 from services.telemetry import log_event
 
@@ -460,6 +462,28 @@ def stage_focus(action):
         return jsonify(error=str(exc)), 409
     finally:
         lock.release()
+
+
+@motion_bp.post("/nav/focus/auto")
+def measure_focus():
+    with ExitStack() as held:
+        if not reserve_autofocus():
+            return jsonify(error="Wait until the current scan or autofocus finishes."), 409
+        held.callback(autofocus_lock.release)
+        for lock in (nav_move_lock, *axis_locks.values()):
+            if not lock.acquire(blocking=False):
+                return jsonify(error="Stage is busy. Try again after it stops."), 409
+            held.callback(lock.release)
+        if active_goto is not None:
+            return jsonify(error="Wait until stage motion finishes."), 409
+        nav = get_navigator()
+        try:
+            nav.autofocus(capture_fresh_bgr_frame)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+        except RuntimeError as exc:
+            return jsonify(error=str(exc)), 503
+        return jsonify(nav.get_public_state())
 
 
 @motion_bp.route("/autofocus")

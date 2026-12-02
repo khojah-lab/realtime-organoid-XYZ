@@ -198,6 +198,7 @@ def get_latest_frame() -> np.ndarray | None:
 def capture_fresh_bgr_frame(
     max_age_sec: float = 0.25,
     wait_timeout_sec: float = CAMERA_STALL_TIMEOUT_SEC,
+    *, require_new: bool = False,
 ) -> np.ndarray | None:
     """
     Return a fresh BGR frame for scanning/analysis by waiting on `_frame_cond`
@@ -215,12 +216,14 @@ def capture_fresh_bgr_frame(
             if (
                 _latest_frame is not None
                 and _latest_frame_time > 0.0
-                and ((now - _latest_frame_time) <= max_age_sec or _latest_frame_seq > start_seq)
+                and (_latest_frame_seq > start_seq or (not require_new and now - _latest_frame_time <= max_age_sec))
             ):
                 return _latest_frame.copy()
 
             remaining = deadline - now
             if remaining <= 0:
+                if require_new:
+                    return None
                 return _latest_frame.copy() if _latest_frame is not None else None
             _frame_cond.wait(timeout=min(remaining, 0.25))
 

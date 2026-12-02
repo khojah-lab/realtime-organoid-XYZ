@@ -22,13 +22,13 @@ socket.on('led_state', function(msg) {
 });
 
 // ── Autofocus ────────────────────────────────────────────────
-$("#focus-save, #focus-recall").click(function() {
-    var saving = this.id === "focus-save";
+$("#focus-auto, #focus-recall").click(function() {
+    var focusing = this.id === "focus-auto";
     var actions = $("#focus-actions").data("busy", true).prop("disabled", true);
-    $("#focus-status").text(saving ? "Saving focus height..." : "Moving to saved height...");
-    $.post(saving ? "/nav/focus/set" : "/nav/focus/return").done(function(state) {
+    $("#focus-status").text(focusing ? "Measuring pixel sharpness..." : "Moving to saved height...");
+    $.post(focusing ? "/nav/focus/auto" : "/nav/focus/return").done(function(state) {
         updateNavUI(state);
-        $("#focus-status").text(saving ? "Current height saved." : "At saved focus height.");
+        $("#focus-status").text(focusing ? "Saved Z " + state.focus_z + " (sharpness " + state.focus_score.toFixed(1) + ")." : "At saved focus height.");
     }).fail(function(xhr) {
         $("#focus-status").text((xhr.responseJSON || {}).error || "Focus action unconfirmed.");
     }).always(function() {
