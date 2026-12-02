@@ -95,7 +95,7 @@ class StageNavigator:
             "position_uncertain": False,
             "current_position": {"x": 0, "y": 0, "z": 0},
             "soft_limits": {
-                "min_x": -600,
+                "min_x": -300,
                 "max_x": 9300,
                 "min_y": -1200,
                 "max_y": 6500,
