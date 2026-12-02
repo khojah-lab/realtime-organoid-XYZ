@@ -91,7 +91,7 @@ def list_files(query):
     while True:
         page = get_client().files().list(
             q="trashed = false and (" + query + ")",
-            fields="nextPageToken,files(id,name,md5Checksum,size,owners(emailAddress))",
+            fields="nextPageToken,files(id,name,mimeType,md5Checksum,size,owners(emailAddress))",
             pageSize=1000, pageToken=page_token,
             supportsAllDrives=True, includeItemsFromAllDrives=True,
         ).execute(num_retries=3)
