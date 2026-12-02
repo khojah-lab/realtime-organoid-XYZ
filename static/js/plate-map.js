@@ -97,7 +97,7 @@
         var legend = document.getElementById("plate-map-legend-items");
         if (readout) {
             readout.textContent =
-                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ")" +
+                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ", " + fmtSigned(cam.z) + ")" +
                 (isUncertain ? " ⚠" : "");
             readout.classList.toggle("is-uncertain", !!isUncertain);
         }
@@ -529,7 +529,7 @@
         var readout = document.getElementById("plate-map-cam-readout");
         if (readout) {
             readout.textContent =
-                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ")" +
+                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ", " + fmtSigned(cam.z) + ")" +
                 (isUncertain ? " ⚠" : "");
             readout.classList.toggle("is-uncertain", !!isUncertain);
         }
