@@ -77,6 +77,46 @@ class TestStageNavigatorLimits(unittest.TestCase):
             pos = nav.move_to(9600, 0)
             self.assertEqual(pos["x"], 9300)
 
+    def test_step_axis_emits_live_intermediate_positions(self):
+        class _FakeMotor:
+            def onestep(self, direction=None, style=None):
+                pass
+
+            def release(self):
+                pass
+
+        class _FakeStepperEnum:
+            SINGLE = 1
+
+        class _FakeSteppers:
+            stepper = _FakeStepperEnum()
+            x_motor = _FakeMotor()
+            y_motor = _FakeMotor()
+            kit1 = None
+
+            @staticmethod
+            def resolve_stepper_direction(direction_str):
+                return direction_str
+
+        emitted_xs: list[int] = []
+
+        def record_emit(event, payload):
+            if event == "nav_state":
+                emitted_xs.append(payload["current_position"]["x"])
+
+        with (
+            mock.patch.object(stage_navigator, "stepper_motors", _FakeSteppers()),
+            mock.patch.object(stage_navigator, "LIVE_POSITION_EMIT_INTERVAL_SEC", 0.0),
+            mock.patch.object(stage_navigator, "emit_socket_event", side_effect=record_emit),
+        ):
+            self.nav.move_to(5, 0)
+
+        # Start (0), intermediate steps (1..5), and final save (5)
+        self.assertGreaterEqual(len(emitted_xs), 7)
+        self.assertIn(1, emitted_xs)
+        self.assertIn(3, emitted_xs)
+        self.assertEqual(emitted_xs[-1], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

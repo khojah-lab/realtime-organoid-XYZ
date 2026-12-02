@@ -26,6 +26,21 @@ window.addEventListener('load', function() {
         });
     }, 5000);
 
+    // Bottom tab bar toggle (click active tab again to collapse)
+    var activeBottomTab = null;
+    document.querySelectorAll(".bottom-tab-btn").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+            var target = btn.dataset.tab;
+            activeBottomTab = (activeBottomTab === target) ? null : target;
+            document.querySelectorAll(".bottom-tab-btn").forEach(function(b) {
+                b.setAttribute("aria-selected", String(b.dataset.tab === activeBottomTab));
+            });
+            document.querySelectorAll(".bottom-tab-panel").forEach(function(p) {
+                p.hidden = (p.dataset.panel !== activeBottomTab);
+            });
+        });
+    });
+
     // Poll scan status every 30s in case socket misses an update
     setInterval(function() {
         $.getJSON('/scan_status', renderScanStatus);

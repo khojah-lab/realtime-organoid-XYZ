@@ -65,7 +65,7 @@ class SixWellAutoscanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan_a = nav.plan_multi_well_circular_scan()
-            nav.pos["x"], nav.pos["y"] = 8100, 4250
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
             plan_b = nav.plan_multi_well_circular_scan()
 
             self.assertEqual(
@@ -78,7 +78,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 178300)
+            self.assertEqual(total_steps, 177600)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -86,13 +86,13 @@ class SixWellAutoscanTests(unittest.TestCase):
             "bottom_left/-600_-1200/2026-12-01/bl_-600_-1200_20261201_180000.jpg",
         )
         self.assertEqual(
-            cloud_storage.object_key("tm_4050_4250_20261201_230000.jpg"),
-            "top_middle/4050_4250/2026-12-01/tm_4050_4250_20261201_230000.jpg",
+            cloud_storage.object_key("tm_4000_4000_20261201_230000.jpg"),
+            "top_middle/4000_4000/2026-12-01/tm_4000_4000_20261201_230000.jpg",
         )
         self.assertIsNone(cloud_storage.object_key("invalid_name.jpg"))
         self.assertEqual(
-            drive_backup.parse_tile_name("br_8100_0_20261201_090000.jpg"),
-            ("bottom_right", "8100_0", "2026-12-01"),
+            drive_backup.parse_tile_name("br_8000_0_20261201_090000.jpg"),
+            ("bottom_right", "8000_0", "2026-12-01"),
         )
         self.assertEqual(storage_manager.RETENTION_HOURS, 24)
         self.assertEqual(storage_manager.RETENTION, 24 * 3600)
@@ -159,7 +159,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             tmp = Path(d).resolve()
             nav = self._make_nav(tmp)
             nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
-            nav.pos["x"], nav.pos["y"] = 8100, 4250
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
 
             timing_dir = tmp / "timing_data"
             captured_names: list[str] = []
@@ -199,7 +199,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             report = json.loads(reports[0].read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["storage_scan_id"], "scan_sid_1")
-            self.assertEqual(report["initial_position"], {"x": 8100, "y": 4250})
+            self.assertEqual(report["initial_position"], {"x": 8000, "y": 4000})
             self.assertEqual(report["start_position"], {"x": 0, "y": 0})
             self.assertEqual(report["well_order"], ["bl", "bm", "br", "tr", "tm", "tl"])
             self.assertEqual(report["tiles_captured"], 30)
@@ -237,6 +237,109 @@ class SixWellAutoscanTests(unittest.TestCase):
             report = json.loads(reports[0].read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "stopped")
             self.assertEqual(report["tiles_captured"], 3)
+
+    def test_nav_scan_plan_endpoint_returns_plan_geometry_and_limits(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            with mock.patch.object(motion_routes, "get_navigator", return_value=nav):
+                resp = app.test_client().get("/nav/scan_plan")
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.get_json()
+        self.assertEqual(payload["total_tiles"], 535)
+        self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
+        self.assertEqual(payload["soft_limits"], nav.soft_limits)
+        self.assertEqual(payload["geometry"], nav.geometry)
+
+    def test_nav_set_position_overrides_coordinates_and_clears_uncertainty(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.state["position_uncertain"] = True
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": False}),
+            ):
+                resp = app.test_client().post("/nav/set_position", json={"x": 4000, "y": 4000})
+
+            self.assertEqual(resp.status_code, 200)
+            payload = resp.get_json()
+            self.assertEqual(payload["current_position"]["x"], 4000)
+            self.assertEqual(payload["current_position"]["y"], 4000)
+            self.assertFalse(payload["position_uncertain"])
+
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": True}),
+            ):
+                blocked = app.test_client().post("/nav/set_position", json={"x": 0, "y": 0})
+            self.assertEqual(blocked.status_code, 409)
+
+    def test_scan_progress_tracks_completed_failed_and_resets_on_finish(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            nav = self._make_nav(tmp)
+            nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
+
+            timing_dir = tmp / "timing_data"
+            emitted_status: list[dict] = []
+            cancel = scanner.reserve_scan("six_chamber", source="manual")
+            self.assertIsNotNone(cancel)
+            capture_calls = {"n": 0}
+
+            def capture_with_one_failure(sid, short_id, x, y, *, max_retries=2):
+                idx = capture_calls["n"]
+                capture_calls["n"] += 1
+                if idx == 1:
+                    return None
+                return str(tmp / f"{short_id}_{x}_{y}.jpg")
+
+            with (
+                mock.patch.object(scanner, "get_navigator", return_value=nav),
+                mock.patch.object(scanner, "set_led"),
+                mock.patch.object(scanner, "_capture_tile_photo", side_effect=capture_with_one_failure),
+                mock.patch.object(
+                    scanner,
+                    "emit_socket_event",
+                    side_effect=lambda ev, data: emitted_status.append(data) if ev == "scan_status" else None,
+                ),
+            ):
+                try:
+                    scanner._run_scan("scan_sid_progress", cancel, timing_dir=timing_dir)
+                finally:
+                    scanner.finish_scan_status(cancel, "stopped", "ok")
+
+            progress_events = [s["scan_progress"] for s in emitted_status if s.get("scan_progress")]
+            self.assertTrue(progress_events)
+            tile_events = [
+                p for p in progress_events
+                if p["phase"] == "scanning" and p["current_tile_index"] is not None
+            ]
+            self.assertEqual(tile_events[0]["current_tile_index"], 0)
+            self.assertEqual(tile_events[-1]["current_tile_index"], 29)
+            self.assertEqual(tile_events[0]["total_tiles"], 30)
+
+            returning_events = [p for p in progress_events if p["phase"] == "returning_to_zero"]
+            self.assertEqual(len(returning_events), 1)
+            self.assertIsNone(returning_events[0]["current_tile_index"])
+            self.assertEqual(returning_events[0]["failed_indices"], [1])
+            self.assertEqual(len(returning_events[0]["completed_indices"]), 29)
+            self.assertNotIn(1, returning_events[0]["completed_indices"])
+
+            # Final emitted status after finish_scan_status resets scan_progress to None
+            self.assertIsNone(emitted_status[-1]["scan_progress"])
+            self.assertIsNone(scanner.get_scan_status()["scan_progress"])
 
 
 if __name__ == "__main__":

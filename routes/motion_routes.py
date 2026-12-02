@@ -168,6 +168,19 @@ def nav_state():
     return jsonify(get_navigator().get_public_state())
 
 
+@motion_bp.route("/nav/scan_plan", methods=["GET"])
+def nav_scan_plan():
+    """Return the deterministic 6-well circular scan plan within current soft limits."""
+    nav = get_navigator()
+    plan = nav.plan_multi_well_circular_scan()
+    return jsonify({
+        "wells": plan["wells"],
+        "total_tiles": plan["total_tiles"],
+        "geometry": dict(nav.geometry),
+        "soft_limits": dict(nav.soft_limits),
+    })
+
+
 @motion_bp.route("/nav/zero", methods=["POST"])
 def nav_zero():
     """Set current XY position as (0, 0) (`bottom_left` landmark) and clear uncertainty."""
@@ -188,6 +201,26 @@ def nav_reset_to():
     pos = nav.force_sync_to_bookmark(name)
     log_event(
         f"NAV_SYNC             Synced to {name} -> (X={pos['x']:+d}, Y={pos['y']:+d}) [no motion]"
+    )
+    return jsonify(nav.get_public_state())
+
+
+@motion_bp.route("/nav/set_position", methods=["POST"])
+def nav_set_position():
+    """Override software (X, Y) coordinates to explicit values without moving the motors."""
+    if get_scan_status()["running"]:
+        log_event("NAV_SET_POS_REJECTED Scan in progress")
+        return jsonify({"error": "Scan in progress"}), 409
+    data = request.get_json(silent=True) or request.form or request.args
+    try:
+        tx = int(data["x"])
+        ty = int(data["y"])
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"error": "Provide integer 'x' and 'y'"}), 400
+    nav = get_navigator()
+    pos = nav.set_current_position(tx, ty)
+    log_event(
+        f"NAV_SET_POS          Set current position -> (X={pos['x']:+d}, Y={pos['y']:+d}) [no motion]"
     )
     return jsonify(nav.get_public_state())
 

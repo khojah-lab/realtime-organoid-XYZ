@@ -32,6 +32,7 @@ from hardware import stepper_motors
 from services.telemetry import emit_socket_event, log_event
 
 DEFAULT_STATE_PATH = BASE_DIR / "state" / "stage_position.json"
+LIVE_POSITION_EMIT_INTERVAL_SEC = 0.2
 WELL_SHORT_IDS: dict[str, str] = {
     "bottom_left": "bl",
     "bottom_middle": "bm",
@@ -101,11 +102,11 @@ class StageNavigator:
             },
             "bookmarks": {
                 "bottom_left": [0, 0],
-                "bottom_middle": [4050, 0],
-                "bottom_right": [8100, 0],
-                "top_left": [0, 4250],
-                "top_middle": [4050, 4250],
-                "top_right": [8100, 4250],
+                "bottom_middle": [4000, 0],
+                "bottom_right": [8000, 0],
+                "top_left": [0, 4000],
+                "top_middle": [4000, 4000],
+                "top_right": [8000, 4000],
             },
             "geometry": {
                 "well_radius_steps": 1700,
@@ -273,6 +274,19 @@ class StageNavigator:
             self.save_state()
             return dict(self.pos)
 
+    def set_current_position(self, x: int, y: int) -> dict[str, int]:
+        """
+        Software coordinate override: sets current (X, Y) coordinates to `(x, y)`
+        WITHOUT moving the motors, and clears `position_uncertain`.
+        """
+        with self._lock:
+            self.state["current_position"]["x"] = int(x)
+            self.state["current_position"]["y"] = int(y)
+            self.state["in_motion"] = False
+            self.state["position_uncertain"] = False
+            self.save_state()
+            return dict(self.pos)
+
     # ── Clamping & Safe Stepper Movement ──────────────────────
     def clamp_xy(self, target_x: int, target_y: int) -> tuple[int, int, bool]:
         """Clamp (target_x, target_y) to soft_limits. Returns (cx, cy, was_clamped)."""
@@ -337,6 +351,7 @@ class StageNavigator:
                 return signed_steps
 
             resolved_dir = stepper_motors.resolve_stepper_direction(direction_str)
+            last_emit = time.monotonic()
             for _ in range(steps):
                 if interrupted or (cancel and cancel.is_set()):
                     break
@@ -344,6 +359,10 @@ class StageNavigator:
                     m.onestep(direction=resolved_dir, style=stepper.SINGLE)
                 completed += 1
                 self.pos[axis] += sign
+                now = time.monotonic()
+                if now - last_emit >= LIVE_POSITION_EMIT_INTERVAL_SEC:
+                    emit_socket_event("nav_state", self.get_public_state())
+                    last_emit = now
                 time.sleep(self.step_delay)
         finally:
             for m in motors:
