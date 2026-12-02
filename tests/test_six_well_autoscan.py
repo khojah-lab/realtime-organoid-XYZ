@@ -83,11 +83,11 @@ class SixWellAutoscanTests(unittest.TestCase):
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
             cloud_storage.object_key("bl_-300_-1200_20261201_180000.jpg"),
-            "bottom_left/-300_-1200/2026-12-01/bl_-300_-1200_20261201_180000.jpg",
+            "2026-12-01/bottom_left/bl_-300_-1200_20261201_180000.jpg",
         )
         self.assertEqual(
             cloud_storage.object_key("tm_4000_4000_20261201_230000.jpg"),
-            "top_middle/4000_4000/2026-12-01/tm_4000_4000_20261201_230000.jpg",
+            "2026-12-01/top_middle/tm_4000_4000_20261201_230000.jpg",
         )
         self.assertIsNone(cloud_storage.object_key("invalid_name.jpg"))
         self.assertEqual(
@@ -97,14 +97,16 @@ class SixWellAutoscanTests(unittest.TestCase):
         self.assertEqual(storage_manager.RETENTION_HOURS, 24)
         self.assertEqual(storage_manager.RETENTION, 24 * 3600)
 
-    def test_drive_upload_resolves_and_caches_well_coord_date_folders(self):
+    def test_drive_upload_resolves_and_caches_date_well_folders(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d).resolve()
             db_path = tmp / "storage_state.sqlite3"
             sample1 = tmp / "bl_0_0_20261201_010000.jpg"
-            sample2 = tmp / "bl_0_0_20261201_020000.jpg"
+            sample2 = tmp / "bl_400_-200_20261201_020000.jpg"
+            sample3 = tmp / "tm_4000_4000_20261201_030000.jpg"
             sample1.write_bytes(b"img-1")
             sample2.write_bytes(b"img-2")
+            sample3.write_bytes(b"img-3")
 
             created_folders: list[tuple[str, str]] = []
             uploaded: list[tuple[str, str]] = []
@@ -139,20 +141,41 @@ class SixWellAutoscanTests(unittest.TestCase):
                 self.assertEqual(
                     created_folders,
                     [
-                        ("root_drive_id", "bottom_left"),
-                        ("fid_1", "0_0"),
-                        ("fid_2", "2026-12-01"),
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_1", "bottom_left"),
                     ],
                 )
 
-                # Second upload to the same well/coord/date must reuse cached folder IDs (0 new folder calls)
+                # Different coordinate in the same well & date must reuse cached folder IDs (0 new folder calls)
                 r2 = storage_manager.drive_upload(
                     sample2,
                     {"name": sample2.name, "destination": "root_drive_id", "taken": time.time()},
                 )
                 self.assertEqual(r2, "file_2")
-                self.assertEqual(len(created_folders), 3)
-                self.assertEqual(uploaded, [(sample1.name, "fid_3"), (sample2.name, "fid_3")])
+                self.assertEqual(len(created_folders), 2)
+
+                # Different well on the same date must reuse cached date folder and only create the new well folder
+                r3 = storage_manager.drive_upload(
+                    sample3,
+                    {"name": sample3.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(r3, "file_3")
+                self.assertEqual(
+                    created_folders,
+                    [
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_1", "bottom_left"),
+                        ("fid_1", "top_middle"),
+                    ],
+                )
+                self.assertEqual(
+                    uploaded,
+                    [
+                        (sample1.name, "fid_2"),
+                        (sample2.name, "fid_2"),
+                        (sample3.name, "fid_3"),
+                    ],
+                )
 
     def test_end_to_end_six_well_scan_registers_captures_in_storage_manager(self):
         with tempfile.TemporaryDirectory() as d:

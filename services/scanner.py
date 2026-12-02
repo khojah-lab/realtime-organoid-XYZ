@@ -243,7 +243,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
     """
     Execute the fixed-order 6-well circular scan (default 514 photos),
     starting and ending at (0, 0), registering every JPEG through
-    `storage_manager` (for Drive/S3 `<well>/<coord>/<date>/` upload)
+    `storage_manager` (for Drive/S3 `<YYYY-MM-DD>/<well>/` upload)
     and writing a timing summary JSON under `timing_data/`.
     """
     nav = get_navigator()

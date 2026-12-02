@@ -171,13 +171,17 @@ def ensure_folder(parent_id, name, cache=None):
     return folder_id
 
 
-def tile_folder(well_full, coord, day, cache=None):
-    """Resolve `<DRIVE_FOLDER_ID>/<well_full>/<coord>/<YYYY-MM-DD>` folder ID."""
+def date_well_folder(day, well_full, cache=None):
+    """Resolve `<DRIVE_FOLDER_ID>/<YYYY-MM-DD>/<well_full>` folder ID."""
     if not DRIVE_FOLDER_ID:
         raise RuntimeError("XYZ_DRIVE_FOLDER_ID is empty.")
-    well_id = ensure_folder(DRIVE_FOLDER_ID, well_full, cache=cache)
-    coord_id = ensure_folder(well_id, coord, cache=cache)
-    return ensure_folder(coord_id, day, cache=cache)
+    day_id = ensure_folder(DRIVE_FOLDER_ID, day, cache=cache)
+    return ensure_folder(day_id, well_full, cache=cache)
+
+
+def tile_folder(well_full, coord, day, cache=None):
+    """Resolve `<DRIVE_FOLDER_ID>/<YYYY-MM-DD>/<well_full>` folder ID for a tile."""
+    return date_well_folder(day, well_full, cache=cache)
 
 
 def day_folders(day):

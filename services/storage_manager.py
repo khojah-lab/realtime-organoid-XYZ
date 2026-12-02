@@ -175,17 +175,17 @@ def drive_upload(path, row):
 
     tile = drive.parse_tile_name(row['name'])
     if tile is not None:
-        well_full, coord, day = tile
+        well_full, _coord, day = tile
         cache = _DriveFolderCache(row['destination'])
         digest_md5 = drive.checksum(path)
         try:
-            folder_id = drive.tile_folder(well_full, coord, day, cache=cache)
+            folder_id = drive.date_well_folder(day, well_full, cache=cache)
             return drive.upload_one(path, folder_id, digest_md5)
         except Exception as exc:
             # If a cached folder was deleted/moved on Drive, clear cache and retry once.
             if '404' in str(exc) or 'notFound' in str(exc):
                 cache.clear()
-                folder_id = drive.tile_folder(well_full, coord, day, cache=cache)
+                folder_id = drive.date_well_folder(day, well_full, cache=cache)
                 return drive.upload_one(path, folder_id, digest_md5)
             raise
 
