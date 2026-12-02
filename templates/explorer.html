@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>XYZ Longitudinal Organoid Explorer</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/explorer.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ── Top Header & Mode Switcher ── -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="/" class="back-link" title="Back to Microscope Control Dashboard">← Dashboard</a>
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <h1>Longitudinal Explorer</h1>
+        </div>
+        <span id="dataset-badge" class="pill muted">Loading manifest…</span>
+      </div>
+
+      <nav class="mode-tabs" role="tablist" aria-label="Scale Views">
+        <button class="mode-tab active" data-mode="plate" role="tab">6-Well Plate</button>
+        <button class="mode-tab" data-mode="well" role="tab">Entire Well</button>
+        <button class="mode-tab" data-mode="single" role="tab">Single Coordinate</button>
+        <button class="mode-tab" data-mode="multi" role="tab">
+          Multi-Select <span id="pin-count-badge" class="count-badge">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="btn-toggle-heatmap" class="icon-btn active" title="Toggle growth/activity heatmap overlay">
+          🔥 Heatmap
+        </button>
+        <button id="btn-toggle-grid" class="icon-btn active" title="Toggle coordinate grid overlay">
+          ⊞ Grid
+        </button>
+        <button id="btn-rebuild" class="icon-btn" title="Re-index images and rebuild missing mosaics">
+          ↻ Re-index
+        </button>
+      </div>
+    </header>
+
+    <!-- ── Main Workspace ── -->
+    <main class="workspace">
+      <!-- Empty state when no circular scan images exist -->
+      <section id="empty-state" class="empty-state hidden">
+        <div class="empty-card">
+          <h2>No Circular-Scan Images Indexed Yet</h2>
+          <p>
+            The explorer indexes captures named <code>&lt;well&gt;_&lt;x&gt;_&lt;y&gt;_&lt;YYYYMMDD_HHMMSS&gt;.jpg</code>
+            from <code id="empty-dir-path">images/</code>.
+          </p>
+          <p class="empty-hint">
+            To try the full 4-scale longitudinal prototype right now with simulated growing organoids across all 514 coordinates, run:
+          </p>
+          <pre><code>python dev/seed_longitudinal_demo.py --hours 24</code></pre>
+          <button id="btn-empty-rebuild" class="primary-btn">↻ Re-scan Directory</button>
+        </div>
+      </section>
+
+      <!-- ── VIEW 1: 6-WELL PLATE SCALE ── -->
+      <section id="view-plate" class="view-panel">
+        <div class="panel-toolbar">
+          <div class="toolbar-info">
+            <span class="toolbar-title">6-Well Circular Scan Overview</span>
+            <span id="plate-geom-summary" class="toolbar-sub">514 captured · 92 clipped · 11×11 grid</span>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-plate-top6" class="accent-btn">✨ Pin Top 6 Active Organoids</button>
+          </div>
+        </div>
+        <div id="plate-grid" class="plate-grid"></div>
+      </section>
+
+      <!-- ── VIEW 2: ENTIRE WELL SCALE ── -->
+      <section id="view-well" class="view-panel hidden">
+        <div class="panel-toolbar">
+          <div class="well-switcher" id="well-switcher"></div>
+          <div class="toolbar-actions">
+            <div class="segmented" title="Choose what clicking a tile does (Shift+Click always pins)">
+              <button id="btn-click-inspect" class="seg-btn active">Inspect Tile</button>
+              <button id="btn-click-pin" class="seg-btn">Pin to Multi-Select</button>
+            </div>
+            <div class="zoom-group">
+              <button id="btn-well-zoom-out" class="icon-btn">−</button>
+              <span id="well-zoom-label" class="zoom-label">100%</span>
+              <button id="btn-well-zoom-in" class="icon-btn">+</button>
+              <button id="btn-well-zoom-fit" class="icon-btn">Fit</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="well-stage-wrap">
+          <div id="well-viewport" class="well-viewport">
+            <div id="well-canvas-container" class="well-canvas-container">
+              <img id="well-mosaic-img" class="well-mosaic-img" alt="Well mosaic" draggable="false">
+              <svg id="well-overlay-svg" class="well-overlay-svg"></svg>
+            </div>
+          </div>
+
+          <aside class="well-sidebar">
+            <div class="side-card">
+              <h3>Tile Telemetry</h3>
+              <dl class="kv-list" id="tile-hover-info">
+                <dt>Well</dt><dd id="hv-well">—</dd>
+                <dt>Stage (X, Y)</dt><dd id="hv-xy">Hover a tile</dd>
+                <dt>Grid (r, c)</dt><dd id="hv-rc">—</dd>
+                <dt>Status</dt><dd id="hv-status">—</dd>
+                <dt>Activity</dt><dd id="hv-score">—</dd>
+              </dl>
+              <p class="hint-text">Click to open full-res. <b>Shift+Click</b> to pin/unpin in Multi-Select.</p>
+            </div>
+
+            <div class="side-card">
+              <div class="side-card-head">
+                <h3>Top Active in Well</h3>
+              </div>
+              <div id="well-top-list" class="top-list"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ── VIEW 3: SINGLE COORDINATE SCALE ── -->
+      <section id="view-single" class="view-panel hidden">
+        <div class="panel-toolbar">
+          <div class="toolbar-info">
+            <button id="btn-single-back" class="icon-btn">← Back to Well</button>
+            <span id="single-title" class="toolbar-title">Select a coordinate</span>
+            <span id="single-tier-badge" class="pill tier-pill">Tier 3 · Full-Res</span>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-single-pin" class="icon-btn">📌 Pin to Multi-Select</button>
+            <button id="btn-single-compare" class="icon-btn">◧ A/B Compare</button>
+            <label id="compare-ref-wrap" class="compare-select hidden">
+              Ref:
+              <select id="compare-ref-select"></select>
+            </label>
+            <a id="btn-single-download" class="icon-btn" download>⬇ Full JPEG</a>
+          </div>
+        </div>
+
+        <div class="single-body">
+          <div id="single-stage" class="single-stage">
+            <div class="single-frame-box" id="single-frame-box">
+              <!-- Fast Tier 2 atlas canvas shown instantly while scrubbing -->
+              <canvas id="single-atlas-canvas" class="single-media"></canvas>
+              <!-- Full-res Tier 3 image swapped in on settle -->
+              <img id="single-full-img" class="single-media hidden" alt="Full resolution coordinate">
+              <!-- A/B Curtain Compare layer (Reference timepoint on left) -->
+              <div id="compare-layer" class="compare-layer hidden">
+                <img id="compare-ref-img" class="single-media" alt="Reference timepoint">
+                <div class="compare-tag left" id="compare-tag-left">Ref</div>
+              </div>
+              <div id="compare-tag-right" class="compare-tag right hidden">Current</div>
+              <div id="compare-divider" class="compare-divider hidden" title="Drag to compare">
+                <div class="compare-handle">◀▶</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="filmstrip-wrap">
+            <div class="filmstrip-header">
+              <span>Longitudinal Filmstrip (click any timepoint to jump)</span>
+              <span id="filmstrip-count" class="muted-text"></span>
+            </div>
+            <div id="single-filmstrip" class="filmstrip"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── VIEW 4: MULTI-SELECT COORDINATES SCALE ── -->
+      <section id="view-multi" class="view-panel hidden">
+        <div class="panel-toolbar">
+          <div class="toolbar-info">
+            <span class="toolbar-title">Synchronized Multi-Coordinate Comparison</span>
+            <span id="multi-tier-badge" class="pill tier-pill">Atlas Scrub → Full-Res Settle</span>
+          </div>
+          <div class="toolbar-actions">
+            <div class="segmented">
+              <button class="seg-btn multi-col-btn" data-cols="2">2-Col</button>
+              <button class="seg-btn multi-col-btn active" data-cols="3">3-Col</button>
+              <button class="seg-btn multi-col-btn" data-cols="4">4-Col</button>
+            </div>
+            <button id="btn-multi-top6" class="accent-btn">✨ Top 6 Active</button>
+            <button id="btn-multi-clear" class="icon-btn danger">Clear All</button>
+          </div>
+        </div>
+
+        <div id="multi-empty" class="multi-empty hidden">
+          <p>No coordinates pinned yet.</p>
+          <p class="hint-text">Shift-click tiles in <b>Entire Well</b> view, or click <b>✨ Top 6 Active</b> above to compare the fastest-changing organoids across all 6 wells in lockstep.</p>
+        </div>
+
+        <div id="multi-grid" class="multi-grid cols-3"></div>
+      </section>
+    </main>
+
+    <!-- ── Persistent Global Longitudinal Timeline Bar ── -->
+    <footer class="timeline-bar">
+      <div class="timeline-controls">
+        <button id="btn-prev" class="icon-btn" title="Previous timepoint (←)">⏮</button>
+        <button id="btn-play" class="primary-btn play-btn" title="Play / Pause (Space)">▶ Play</button>
+        <button id="btn-next" class="icon-btn" title="Next timepoint (→)">⏭</button>
+        <select id="speed-select" class="speed-select" title="Playback speed">
+          <option value="1">1 fps</option>
+          <option value="2" selected>2 fps</option>
+          <option value="4">4 fps</option>
+          <option value="8">8 fps</option>
+        </select>
+      </div>
+
+      <div class="timeline-scrubber-wrap">
+        <input id="time-slider" type="range" min="0" max="0" value="0" step="1" aria-label="Longitudinal timeline">
+        <div class="timeline-meta">
+          <span id="time-label" class="time-label">—</span>
+          <span id="time-elapsed" class="time-elapsed">T+0.0h</span>
+          <span id="time-index" class="time-index">0 / 0</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/explorer.js') }}"></script>
+</body>
+</html>

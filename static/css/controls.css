@@ -19,32 +19,33 @@
 /* ── MOTION CONTROLS ── */
 .controls-row {
     display: flex;
-    gap: 24px;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
     margin-top: 12px;
 }
 
 .controls-label {
-    font-size: 0.75em;
+    font-size: 12px;
     color: #555;
     text-align: center;
-    margin-top: 5px;
-    letter-spacing: 1px;
+    margin-top: 4px;
+    letter-spacing: 0.8px;
     font-family: sans-serif;
 }
 
 /* XY pad */
 .arrow-grid {
     display: grid;
-    grid-template-columns: repeat(3, 52px);
-    grid-template-rows: repeat(3, 52px);
-    gap: 5px;
+    grid-template-columns: repeat(3, 46px);
+    grid-template-rows: repeat(3, 46px);
+    gap: 4px;
 }
 
 .arrow-grid button {
-    width: 52px;
-    height: 52px;
-    font-size: 21px;
+    width: 46px;
+    height: 46px;
+    font-size: 19px;
     cursor: pointer;
     border: 2px solid #333;
     border-radius: 7px;
@@ -95,13 +96,13 @@
     flex-direction: column;
     align-items: center;
     gap: 5px;
-    margin-top: 14px;
+    margin-top: 10px;
 }
 
 .z-controls button {
-    width: 52px;
-    height: 52px;
-    font-size: 21px;
+    width: 46px;
+    height: 46px;
+    font-size: 19px;
     cursor: pointer;
     border: 2px solid #555;
     border-radius: 7px;
@@ -114,9 +115,9 @@
 
 /* Stop */
 .stop-btn {
-    width: 52px;
-    height: 52px;
-    font-size: 17px;
+    width: 46px;
+    height: 46px;
+    font-size: 16px;
     cursor: pointer;
     border: 2px solid #900;
     border-radius: 7px;
@@ -129,14 +130,14 @@
     background: #fcc;
 }
 
-/* ── LED BUTTON ── */
+/* ── LED BUTTON, AUTOFOCUS & CAPTURE (centered on right) ── */
 .led-button {
-    width: 60px;
-    height: 60px;
+    width: 54px;
+    height: 54px;
     border-radius: 50%;
     border: 3px solid #555;
     cursor: pointer;
-    font-size: 24px;
+    font-size: 22px;
     background: #333;
     color: #666;
     transition: all 0.3s;
@@ -146,14 +147,21 @@
     background: #ffeb3b;
     color: #f57f17;
     border-color: #f9a825;
-    box-shadow: 0 0 20px #ffeb3b;
+    box-shadow: 0 0 18px #ffeb3b;
 }
 
 .led-controls {
+    flex: 1 1 120px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 5px;
+    justify-content: center;
+    gap: 6px;
+}
+
+.led-controls .manual-capture-btn {
+    padding: 5px 10px;
+    font-size: 12px;
 }
 
 /* ── STAGE POSITION & STEP SIZE CARD ── */
@@ -208,16 +216,22 @@
     align-items: center;
     gap: 5px;
     flex-wrap: wrap;
+    margin-top: 8px;
+    font-family: sans-serif;
+    font-size: 13px;
 }
 
 .nav-step-label {
     font-size: 12px;
     color: #333;
+    font-weight: 600;
 }
 
 #nav-tap-steps {
-    width: 5.5em;
+    width: 5.2em;
     padding: 2px 5px;
+    border: 1px solid #bbb;
+    border-radius: 4px;
 }
 
 .nav-step-presets {
@@ -259,71 +273,8 @@
     background: #1b5e20;
 }
 
-/* ── SLIDERS (ZOOM / FOCUS) ── */
-.slidercontrols {
-    width: 85%;
-    margin-bottom: 6px;
-}
-
-.slider {
-    -webkit-appearance: none;
-    width: 100%;
-    height: 10px;
-    background: #d3d3d3;
-    outline: none;
-    opacity: 0.7;
-    -webkit-transition: .2s;
-    transition: opacity .2s;
-}
-
-.slider:hover {
-    opacity: 1;
-}
-
-.slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 10px;
-    height: 10px;
-    background: #04AA6D;
-    cursor: pointer;
-}
-
-.slider::-moz-range-thumb {
-    width: 10px;
-    height: 10px;
-    background: #04AA6D;
-    cursor: pointer;
-}
-
-.fine-controls {
-    display: inline-flex;
-    gap: 6px;
-    margin: 3px 0;
-}
-
-.fine-controls span {
-    font-size: large;
-    font-weight: bold;
-    width: 26px;
-    height: 26px;
-    background: transparent;
-    border-radius: 4px;
-    border: 2px solid #555;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    user-select: none;
-}
-
-.fine-controls span:hover {
-    background: #eee;
-}
-
 /* ── ACTION BUTTONS ── */
 .getbutton,
-.detectorganoid,
 .downloadbutton,
 .autofocusbutton,
 .scannowbutton {
@@ -337,7 +288,6 @@
 }
 
 .getbutton,
-.detectorganoid,
 .downloadbutton,
 .autofocusbutton {
     background-color: #4CAF50;
@@ -352,7 +302,6 @@
 }
 
 .getbutton:hover,
-.detectorganoid:hover,
 .downloadbutton:hover,
 .autofocusbutton:hover {
     background-color: #388E3C;
@@ -366,129 +315,223 @@
     background-color: #37474f;
 }
 
-/* ── DC MOTOR CONTROL ── */
-.dc-motor-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-    margin-top: 10px;
-    max-width: 560px;
+.stop-scan-btn {
+    border: none;
+    border-radius: 4px;
+    background-color: #c62828;
+    color: #fff;
+    padding: 6px 15px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    display: inline-block;
 }
 
-.dc-motor-card {
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    padding: 10px 12px;
+.stop-scan-btn:hover:not(:disabled) {
+    background-color: #8e0000;
+}
+
+.stop-scan-btn:disabled {
+    background-color: #e0b4b4;
+    color: #fff;
+    cursor: not-allowed;
+    opacity: 0.7;
+}
+
+/* ── MANUAL PICTURE CAPTURE & RECENT GALLERY ── */
+.manual-capture-box {
+    margin-top: 16px;
+    padding: 12px 14px;
     background: #f7f9ff;
+    border: 1px solid #ccd6eb;
+    border-radius: 8px;
     font-family: sans-serif;
     font-size: 13px;
 }
 
-.dc-motor-card .ch-title {
-    font-weight: bold;
+.manual-capture-header,
+.manual-recent-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.manual-capture-header {
+    margin-bottom: 8px;
+}
+
+.manual-capture-header b {
     color: #1a237e;
     font-size: 14px;
-    margin-bottom: 6px;
 }
 
-.dc-motor-card .ch-label {
-    color: #555;
-    font-size: 11px;
-    margin-bottom: 6px;
+.manual-capture-muted {
+    color: #666;
+    font-size: 12px;
 }
 
-.dc-motor-card .speed-row {
+.manual-capture-bar {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 6px;
-}
-
-.dc-motor-card input[type=range] {
-    flex: 1;
-    height: 6px;
-    accent-color: #1565C0;
-}
-
-.dc-motor-card .speed-val {
-    width: 34px;
-    text-align: right;
-    font-weight: bold;
-    color: #1565C0;
-}
-
-.dc-motor-card .btn-row {
-    display: flex;
-    gap: 5px;
-}
-
-.dc-motor-card .btn-fwd,
-.dc-motor-card .btn-rev,
-.dc-motor-card .btn-stop-ch {
-    flex: 1;
-    padding: 5px 0;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-    font-size: 15px;
-}
-
-.dc-motor-card .btn-fwd     { background: #c8e6c9; color: #1b5e20; }
-.dc-motor-card .btn-rev     { background: #ffcdd2; color: #b71c1c; }
-.dc-motor-card .btn-stop-ch { background: #eeeeee; color: #333; }
-.dc-motor-card .btn-fwd:hover     { background: #a5d6a7; }
-.dc-motor-card .btn-rev:hover     { background: #ef9a9a; }
-.dc-motor-card .btn-stop-ch:hover { background: #bdbdbd; }
-
-.dc-motor-card .ch-status {
-    margin-top: 5px;
-    font-size: 11px;
-    height: 14px;
-    color: #777;
-}
-
-.dc-motor-card .ch-status.running { color: #2e7d32; font-weight: bold; }
-.dc-motor-card .ch-status.reverse { color: #c62828; font-weight: bold; }
-
-/* Duration + all-motors row */
-.dc-all-row {
-    display: flex;
-    align-items: center;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
-    margin-top: 12px;
-    max-width: 560px;
 }
 
-.dc-all-row label {
-    font-family: sans-serif;
-    font-size: 13px;
-}
-
-.dc-all-row input[type=number] {
-    width: 60px;
-    padding: 3px 5px;
-    border: 1px solid #bbb;
-    border-radius: 4px;
-}
-
-.dc-duration-note {
-    color: #888;
-    font-family: sans-serif;
-}
-
-.dc-btn-all {
-    padding: 6px 12px;
+.manual-capture-btn {
     border: none;
     border-radius: 5px;
-    cursor: pointer;
+    background-color: #2e7d32;
+    color: #fff;
+    padding: 7px 14px;
     font-size: 13px;
-    font-family: sans-serif;
+    font-weight: bold;
+    cursor: pointer;
 }
 
-.dc-btn-all-fwd  { background: #1565C0; color: #fff; }
-.dc-btn-all-rev  { background: #b71c1c; color: #fff; }
-.dc-btn-all-stop { background: #555;    color: #fff; }
-.dc-btn-all-fwd:hover  { background: #0d47a1; }
-.dc-btn-all-rev:hover  { background: #7f0000; }
-.dc-btn-all-stop:hover { background: #222; }
+.manual-capture-btn:hover:not(:disabled) {
+    background-color: #1b5e20;
+}
+
+.manual-capture-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+#manual-capture-label {
+    flex: 1 1 200px;
+    min-width: 160px;
+    padding: 5px 8px;
+    border: 1px solid #b0bec5;
+    border-radius: 4px;
+    font-size: 13px;
+    background: #fff;
+}
+
+#manual-capture-status {
+    font-size: 12px;
+    color: #2e7d32;
+    min-height: 1.2em;
+}
+
+#manual-capture-status.error {
+    color: #c62828;
+}
+
+.manual-capture-viewer {
+    margin-top: 12px;
+    padding: 10px;
+    background: #fff;
+    border: 1px solid #cfd8dc;
+    border-radius: 6px;
+}
+
+.manual-capture-viewer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.manual-capture-viewer-bar button {
+    padding: 3px 9px;
+    border: 1px solid #888;
+    border-radius: 4px;
+    background: #f0f0f0;
+    cursor: pointer;
+}
+
+.manual-capture-viewer-bar button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+#manual-capture-caption {
+    flex: 1 1 auto;
+    font-size: 12px;
+    color: #222;
+}
+
+.manual-download-btn,
+.manual-refresh-btn {
+    padding: 3px 10px;
+    border: 1px solid #1565c0;
+    border-radius: 4px;
+    background: #e3f2fd;
+    color: #0d47a1;
+    font-size: 12px;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.manual-download-btn:hover,
+.manual-refresh-btn:hover {
+    background: #bbdefb;
+    color: #0d47a1;
+    text-decoration: none;
+}
+
+#manual-preview-img {
+    display: block;
+    width: 100%;
+    max-width: 440px;
+    height: auto;
+    aspect-ratio: 1/1;
+    object-fit: contain;
+    background: #111;
+    border: 1px solid #333;
+    border-radius: 4px;
+    margin: 0 auto;
+}
+
+.manual-recent-header {
+    margin: 12px 0 6px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #37474f;
+}
+
+.manual-capture-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.manual-thumb-card {
+    background: #111;
+    border: 2px solid transparent;
+    border-radius: 5px;
+    overflow: hidden;
+    cursor: pointer;
+    padding: 0;
+    text-align: left;
+}
+
+.manual-thumb-card.active {
+    border-color: #2e7d32;
+}
+
+.manual-thumb-card img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1/1;
+    object-fit: cover;
+}
+
+.manual-thumb-meta {
+    padding: 3px 4px;
+    color: #e0e0e0;
+    font-size: 10px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (max-width: 900px) {
+    .manual-capture-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}

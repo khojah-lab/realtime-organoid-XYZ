@@ -22,10 +22,35 @@ except ImportError:
 BUCKET = S3_BUCKET
 REGION = S3_REGION
 
-TIMESTAMP_PATTERN = re.compile(r"_(\d{4})(\d{2})(\d{2})_(\d{2})\d{4}\.jpg$")
+SHORT_TO_FULL_WELL = {
+    "bl": "bottom_left",
+    "bm": "bottom_middle",
+    "br": "bottom_right",
+    "tl": "top_left",
+    "tm": "top_middle",
+    "tr": "top_right",
+}
+TILE_FILENAME_PATTERN = re.compile(
+    r"^(?P<short>bl|bm|br|tl|tm|tr)_(?P<x>-?\d+)_(?P<y>-?\d+)_(?P<year>\d{4})(?P<month>\d{2})(?P<day>\d{2})_(?P<hms>\d{6})\.jpg$"
+)
 
 _upload_lock = threading.Lock()
 _client = None
+
+
+def parse_tile_filename(filename: str) -> tuple[str, str, str] | None:
+    """
+    Parse `<well_short>_<x>_<y>_<YYYYMMDD_HHMMSS>.jpg` into:
+      `(well_full, "<x>_<y>", "YYYY-MM-DD")`
+    Returns None if `filename` does not match the canonical tile pattern.
+    """
+    match = TILE_FILENAME_PATTERN.fullmatch(filename)
+    if not match:
+        return None
+    well_full = SHORT_TO_FULL_WELL[match["short"]]
+    coord = f"{match['x']}_{match['y']}"
+    day = f"{match['year']}-{match['month']}-{match['day']}"
+    return well_full, coord, day
 
 
 def get_client():
@@ -39,12 +64,12 @@ def get_client():
 
 
 def object_key(filename: str) -> str | None:
-    """Key is YYYY/MM/DD/HH/<filename>, taken from the timestamp in the filename."""
-    match = TIMESTAMP_PATTERN.search(filename)
-    if not match:
+    """Key is `<well_full>/<x>_<y>/<YYYY-MM-DD>/<filename>`, parsed from the tile filename."""
+    parsed = parse_tile_filename(filename)
+    if not parsed:
         return None
-    year, month, day, hour = match.groups()
-    return f"{year}/{month}/{day}/{hour}/{filename}"
+    well_full, coord, day = parsed
+    return f"{well_full}/{coord}/{day}/{filename}"
 
 
 def upload_pending_images(staging_dir: str) -> None:

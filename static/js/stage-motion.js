@@ -35,43 +35,8 @@ function updateNavUI(state) {
         $("#scan-geom-sx").val(state.geometry.step_x);
         $("#scan-geom-sy").val(state.geometry.step_y);
     }
-    if (state.bookmarks) {
-        var grid = $("#nav-bookmark-grid");
-        grid.empty();
-        var keys = WELL_GRID_ORDER.slice();
-        Object.keys(state.bookmarks).forEach(function(k) {
-            if (keys.indexOf(k) === -1) keys.push(k);
-        });
-        keys.forEach(function(name) {
-            if (!(name in state.bookmarks)) return;
-            var coords = state.bookmarks[name];
-            var isCurrent = state.current_position &&
-                state.current_position.x === coords[0] &&
-                state.current_position.y === coords[1];
-
-            var card = $('<div class="bm-card">').toggleClass("is-current", !!isCurrent);
-            $('<div class="bm-title">').text(name).appendTo(card);
-            $('<div class="bm-coords">').text('(' + coords[0] + ', ' + coords[1] + ')').appendTo(card);
-
-            var actions = $('<div class="bm-actions">').appendTo(card);
-            $('<button type="button" class="bm-go-btn">')
-                .attr("data-name", name)
-                .attr("title", "Move stage to " + name)
-                .text("Go")
-                .appendTo(actions);
-            $('<button type="button" class="bm-sync-btn">')
-                .attr("data-name", name)
-                .attr("title", "Override software coordinates to " + name + " without moving motors")
-                .text("Sync")
-                .appendTo(actions);
-            $('<button type="button" class="bm-set-btn">')
-                .attr("data-name", name)
-                .attr("title", "Overwrite " + name + " with current (X,Y)")
-                .text("Set")
-                .appendTo(actions);
-
-            grid.append(card);
-        });
+    if (window.PlateMap) {
+        window.PlateMap.updateNavState(state);
     }
 }
 
@@ -86,40 +51,6 @@ $("#btn-nav-zero").click(function() {
     });
 });
 
-$(document).on("click", ".bm-go-btn", function() {
-    $("#nav-stop-status").text("");
-    var name = $(this).data("name");
-    $.ajax({
-        url: "/nav/goto",
-        method: "POST",
-        contentType: "application/json",
-        data: JSON.stringify({ name: name })
-    });
-});
-
-$(document).on("click", ".bm-sync-btn", function() {
-    var name = $(this).data("name");
-    $.ajax({
-        url: "/nav/reset_to",
-        method: "POST",
-        contentType: "application/json",
-        data: JSON.stringify({ name: name }),
-        success: function(state) { updateNavUI(state); }
-    });
-});
-
-$(document).on("click", ".bm-set-btn", function() {
-    var name = $(this).data("name");
-    if (!confirm("Overwrite bookmark '" + name + "' with current stage position?")) return;
-    $.ajax({
-        url: "/nav/mark",
-        method: "POST",
-        contentType: "application/json",
-        data: JSON.stringify({ name: name }),
-        success: function(state) { updateNavUI(state); }
-    });
-});
-
 $("#btn-nav-stop").click(function() {
     var status = $("#nav-stop-status").text("Stopping...");
     $.post("/nav/stop").done(function(result) {
@@ -128,6 +59,13 @@ $("#btn-nav-stop").click(function() {
     }).fail(function() {
         status.text("Stop unconfirmed. Retry.");
     });
+});
+
+$("#nav-goto-x, #nav-goto-y").on("input", function() {
+    if (!window.PlateMap) return;
+    var tx = parseInt($("#nav-goto-x").val(), 10);
+    var ty = parseInt($("#nav-goto-y").val(), 10);
+    window.PlateMap.setGotoTarget(tx, ty);
 });
 
 $("#btn-nav-goto-xy").click(function() {
@@ -139,6 +77,28 @@ $("#btn-nav-goto-xy").click(function() {
         method: "POST",
         contentType: "application/json",
         data: JSON.stringify({ x: tx, y: ty })
+    });
+});
+
+$("#btn-nav-set-xy").click(function() {
+    var status = $("#nav-set-status").text("Setting...");
+    var tx = parseInt($("#nav-set-x").val(), 10);
+    var ty = parseInt($("#nav-set-y").val(), 10);
+    if (!Number.isFinite(tx) || !Number.isFinite(ty)) {
+        status.text("Enter integer X and Y.");
+        return;
+    }
+    $.ajax({
+        url: "/nav/set_position",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ x: tx, y: ty })
+    }).done(function(state) {
+        updateNavUI(state);
+        $("#scan-verify-banner").slideUp(150);
+        status.text("Position set to (" + formatSigned(tx) + ", " + formatSigned(ty) + ").");
+    }).fail(function(xhr) {
+        status.text((xhr.responseJSON && xhr.responseJSON.error) || "Could not set position.");
     });
 });
 

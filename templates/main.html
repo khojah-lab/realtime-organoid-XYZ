@@ -20,9 +20,9 @@
 <div id="position-modal-overlay">
     <div id="position-modal">
         <div class="modal-icon">🔬</div>
-        <h3>Start six-chamber scan?</h3>
+        <h3>Start 6-well scan?</h3>
         <p>
-            The stage will move to the bottom-right bookmark before the first photo, then visit the other five wells.
+            The stage will scan all 6 wells and return to (0, 0).
         </p>
         <button class="modal-btn-yes" id="modal-yes">✔ Yes, start scan</button>
         <button class="modal-btn-no"  id="modal-no">✘ No, cancel</button>
@@ -31,248 +31,88 @@
 
 <div id="hardware-error-banner"></div>
 
-<div class="page-header">
-    <p><b> University of California San Diego </b>| <b>Reem Khojah Research Lab</b> | Device: <b>XYZ Imaging System</b></p>
-</div>
+<div class="page-shell">
 
-<div class="page-header">
-    <p>Organoid Microscopy System</p>
-</div>
+    <!-- ═══════════════════════════════════
+         TOP WORKSPACE — 40% Live Feed + Controls | 60% Bare 6-Well Navigation + Scan
+    ════════════════════════════════════ -->
+    <div class="top-split">
 
-<!-- ═══════════════════════════════════
-     TOP ROW — Feed + Parameters
-════════════════════════════════════ -->
-<div class="top-row">
+        <!-- LEFT 40%: LIVE FEED (wrapped in .panel, no title) + MOTION CONTROLS -->
+        <div class="panel left-panel">
+            <img id="camera_feed" src="/video">
+            <div id="stream_status"></div>
 
-    <!-- LIVE FEED -->
-    <div class="imagecontainer panel">
-        <p class="section-title">Organoids Live Feed</p>
-        <img id="camera_feed" src="/video">
-        <div id="stream_status"></div>
+            <div id="scan-lock-notice">
+                <span id="scan-lock-text"></span>
+                <button id="scan-unlock-btn" type="button">Unlock anyway</button>
+            </div>
 
-        <div id="scan-lock-notice">
-            <span id="scan-lock-text"></span>
-            <button id="scan-unlock-btn" type="button">Unlock anyway</button>
+            <div class="controls-row">
+
+                <!-- XY PAD -->
+                <div>
+                    <div class="arrow-grid">
+                        <div class="empty"></div>
+                        <button id="btn-forward"  title="Y+">▲</button>
+                        <div class="empty"></div>
+
+                        <button id="btn-left"     title="X−">◀</button>
+                        <button class="stop-btn"  id="btn-stop" title="Stop">■</button>
+                        <button id="btn-right"    title="X+">▶</button>
+
+                        <div class="empty"></div>
+                        <button id="btn-backward" title="Y−">▼</button>
+                        <div class="empty"></div>
+                    </div>
+                    <div class="controls-label">X / Y AXIS</div>
+                </div>
+
+                <!-- Z PAD -->
+                <div>
+                    <div class="z-controls">
+                        <button id="btn-up"   title="Z Up">▲</button>
+                        <button id="btn-down" title="Z Down">▼</button>
+                    </div>
+                    <div class="controls-label">Z AXIS</div>
+                </div>
+
+                <!-- LED + Autofocus + Take Picture (centered on right side) -->
+                <div class="led-controls">
+                    <button class="led-button" id="led-btn" title="Toggle LED Light">💡</button>
+                    <div class="controls-label">LED LIGHT</div>
+                    <fieldset id="focus-actions" aria-label="Focus height" disabled>
+                        <button type="button" id="focus-auto">Autofocus</button>
+                        <button type="button" id="focus-recall" disabled>Return to saved height</button>
+                        <span id="focus-status" role="status"></span>
+                    </fieldset>
+                    <button type="button" id="btn-manual-capture" class="manual-capture-btn">📷 Take Picture</button>
+                </div>
+
+            </div>
+
+            <!-- Flat Step Size Row -->
+            <div class="nav-step-row" role="group" aria-label="Motor steps">
+                <label class="nav-step-label" for="nav-tap-steps">Steps</label>
+                <input id="nav-tap-steps" type="number" min="1" max="10000" step="1" value="10" required>
+                <button type="button" class="nav-step-preset" data-steps="10">10</button>
+                <button type="button" class="nav-step-preset" data-steps="50">50</button>
+                <button type="button" class="nav-step-preset" data-steps="150">150</button>
+                <button type="button" class="nav-step-preset" data-steps="300">300</button>
+            </div>
         </div>
 
-        <div class="controls-row">
+        <!-- RIGHT 60%: BARE 6-WELL STAGE NAVIGATION (flat, no wrapper/title/origin divs) + SCAN -->
+        <div class="col-flat">
 
-            <!-- XY PAD -->
-            <div>
-                <div class="arrow-grid">
-                    <div class="empty"></div>
-                    <button id="btn-forward"  title="Y+">▲</button>
-                    <div class="empty"></div>
-
-                    <button id="btn-left"     title="X−">◀</button>
-                    <button class="stop-btn"  id="btn-stop" title="Stop">■</button>
-                    <button id="btn-right"    title="X+">▶</button>
-
-                    <div class="empty"></div>
-                    <button id="btn-backward" title="Y−">▼</button>
-                    <div class="empty"></div>
-                </div>
-                <div class="controls-label">X / Y AXIS</div>
+            <!-- Live 6-Well Plate Position Map & Scan Path Visualizer -->
+            <div class="plate-map-stage">
+                <div id="plate-map-container"></div>
+                <div id="plate-map-tooltip" hidden></div>
             </div>
-
-            <!-- Z PAD -->
-            <div>
-                <div class="z-controls">
-                    <button id="btn-up"   title="Z Up">▲</button>
-                    <button id="btn-down" title="Z Down">▼</button>
-                </div>
-                <div class="controls-label">Z AXIS</div>
-            </div>
-
-            <!-- LED Light -->
-            <div class="led-controls">
-                <button class="led-button" id="led-btn" title="Toggle LED Light">💡</button>
-                <div class="controls-label">LED LIGHT</div>
-            </div>
-
-            <!-- Live Stage Coordinates & Step Size -->
-            <div class="stage-pos-card">
-                <div class="stage-pos-header">
-                    <b>Stage Position (steps)</b>
-                    <span id="nav-uncertain-badge">⚠ UNCERTAIN</span>
-                </div>
-                <div class="stage-pos-coords">
-                    X: <span id="nav-pos-x">+0</span> &nbsp;|&nbsp;
-                    Y: <span id="nav-pos-y">+0</span> &nbsp;|&nbsp;
-                    Z: <span id="nav-pos-z">+0</span>
-                </div>
-                <div class="stage-pos-limits">
-                    Navigation limits: X [<span id="nav-lim-x">-1800, 9400</span>] · Y [<span id="nav-lim-y">-1200, 6500</span>]
-                </div>
-                <div class="nav-step-row">
-                    <label class="nav-step-label" for="nav-tap-steps">Motor steps</label>
-                    <input id="nav-tap-steps" type="number" min="1" max="10000" step="1" value="10"
-                           required aria-describedby="nav-step-help">
-                </div>
-                <div class="nav-step-row nav-step-presets" role="group" aria-label="Preset motor steps">
-                    <button type="button" class="nav-step-preset" data-steps="10">10</button>
-                    <button type="button" class="nav-step-preset" data-steps="30">30</button>
-                    <button type="button" class="nav-step-preset" data-steps="50">50</button>
-                    <button type="button" class="nav-step-preset" data-steps="70">70</button>
-                    <button type="button" class="nav-step-preset" data-steps="100">100</button>
-                </div>
-                <p id="nav-step-help">Manual XY arrows can move beyond the navigation limits. Each tap or hold repeat uses the selected number of motor steps.</p>
-            </div>
-
-        </div>
-    </div>
-
-    <!-- SYSTEM PARAMETERS -->
-    <div class="slidecontainer panel">
-        <p class="section-title">System Parameters</p>
-
-        <!-- Zoom -->
-        <div class="slidercontrols">
-            <label>Zoom (0–20000) &nbsp; Value: <span id="zoom_text">0</span></label>
-            <div class="fine-controls">
-                <span class="zoomplus">+</span>
-                <span class="zoomminus">−</span>
-            </div>
-            <input type="range" min="0" max="20000" value="0" step="50" class="slider" id="zoom_slider">
-        </div>
-
-        <!-- Focus -->
-        <div class="slidercontrols">
-            <label>Focus (0–20000) &nbsp; Value: <span id="focus_text">0</span></label>
-            <div class="fine-controls">
-                <span class="focusplus">+</span>
-                <span class="focusminus">−</span>
-            </div>
-            <input type="range" min="0" max="20000" value="0" step="50" class="slider" id="focus_slider">
-        </div>
-
-        <!-- ── DC Motor Control ──────────────────────────────── -->
-        <p class="subsection-title">DC Motor Control</p>
-        <small class="text-muted-note">
-          CH 3 drives Motors 3 &amp; 5 · CH 4 drives Motors 4 &amp; 6 (wired in parallel)
-        </small>
-
-        <!-- 4 channel cards -->
-        <div class="dc-motor-grid" id="dc-motor-grid">
-
-          <!-- CH 1 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 1</div>
-            <div class="ch-label">Motor 1</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="1">
-              <span class="speed-val" id="dc-sv-1">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="1">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="1">■</button>
-              <button class="btn-rev"     data-ch="1">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-1">● Stopped</div>
-          </div>
-
-          <!-- CH 2 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 2</div>
-            <div class="ch-label">Motor 2</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="2">
-              <span class="speed-val" id="dc-sv-2">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="2">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="2">■</button>
-              <button class="btn-rev"     data-ch="2">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-2">● Stopped</div>
-          </div>
-
-          <!-- CH 3 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 3</div>
-            <div class="ch-label">Motors 3 + 5 (parallel)</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="3">
-              <span class="speed-val" id="dc-sv-3">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="3">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="3">■</button>
-              <button class="btn-rev"     data-ch="3">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-3">● Stopped</div>
-          </div>
-
-          <!-- CH 4 -->
-          <div class="dc-motor-card">
-            <div class="ch-title">Channel 4</div>
-            <div class="ch-label">Motors 4 + 6 (parallel)</div>
-            <div class="speed-row">
-              <span>Speed</span>
-              <input type="range" min="0" max="1" step="0.05" value="0"
-                     class="dc-speed-slider" data-ch="4">
-              <span class="speed-val" id="dc-sv-4">0.00</span>
-            </div>
-            <div class="btn-row">
-              <button class="btn-fwd"     data-ch="4">▶ Fwd</button>
-              <button class="btn-stop-ch" data-ch="4">■</button>
-              <button class="btn-rev"     data-ch="4">◀ Rev</button>
-            </div>
-            <div class="ch-status" id="dc-st-4">● Stopped</div>
-          </div>
-
-        </div>
-
-        <!-- Duration + run-all row -->
-        <div class="dc-all-row">
-          <label>Duration (s):
-            <input type="number" id="dc-duration" value="0" min="0" step="1">
-          </label>
-          <small class="dc-duration-note">(0 = continuous)</small>
-          <button class="dc-btn-all dc-btn-all-fwd"  id="dc-all-fwd">▶▶ All Fwd</button>
-          <button class="dc-btn-all dc-btn-all-rev"  id="dc-all-rev">◀◀ All Rev</button>
-          <button class="dc-btn-all dc-btn-all-stop" id="dc-all-stop">■ Stop All</button>
-        </div>
-
-        <br>
-        <section class="scan-box origin-calibration" id="stage-autofocus" aria-label="Focus controls">
-            <fieldset id="focus-actions" aria-label="Focus height" disabled>
-                <button type="button" id="focus-recall" disabled>Autofocus</button>
-                <span id="focus-status" role="status"></span>
-                <h3 id="z-origin-heading">Z origin</h3>
-                <details>
-                    <summary>Advanced calibration</summary>
-                    <p>If the Z origin is already set, you can use Autofocus directly. To calibrate, focus manually and save the current height.</p>
-                    <button type="button" id="focus-save">Save current height</button>
-                </details>
-            </fieldset>
-        </section>
-
-        <section class="scan-box origin-calibration" aria-labelledby="xy-origin-heading">
-            <h3 id="xy-origin-heading">XY origin</h3>
-            <details>
-                <summary>Advanced calibration</summary>
-                <p>If the XY origin is already set, you can skip this step. To calibrate for automatic scans, move the camera directly beneath the center of the bottom-left well and save that location as (0, 0).</p>
-                <button type="button" id="btn-nav-zero">Save current location as XY origin</button>
-            </details>
-        </section>
-
-        <!-- ── STAGE NAVIGATION & 6-WELL BOOKMARKS ── -->
-        <div class="scan-box" id="nav_box">
-            <div class="nav-box-header">
-                <b>6-Well Stage Navigation &amp; Bookmarks</b>
-                <small>Go = move · Sync = override coords (no motion) · Set = save current pos</small>
-            </div>
-
-            <!-- 2x3 Well Bookmark Grid (Top row first, matching physical plate) -->
-            <div id="nav-bookmark-grid">
-                <!-- Populated dynamically by updateNavUI() -->
+            <div class="plate-map-legend">
+                <div id="plate-map-legend-items"></div>
+                <span id="plate-map-cam-readout">Cam: (+0, +0, +0)</span>
             </div>
 
             <!-- Direct Coordinate Goto -->
@@ -284,117 +124,190 @@
                 <button type="button" id="btn-nav-stop" title="Stop the current well or XY move">Stop move</button>
                 <span id="nav-stop-status" role="status"></span>
             </div>
-        </div>
 
-        <!-- ── CIRCULAR WELL SCAN & LANDMARK VERIFICATION ── -->
-        <div class="scan-box" id="scan_box">
-            <h3 class="scan-section-title">Run a scan once</h3>
-            <fieldset class="circular-settings">
-                <legend>Circular Scan Well only</legend>
-                <div class="scan-config-row">
-                <label>Target well
-                    <select id="scan-well-select">
-                        <option value="bottom_middle" selected>bottom_middle</option>
-                        <option value="bottom_left">bottom_left</option>
-                        <option value="bottom_right">bottom_right</option>
-                        <option value="top_left">top_left</option>
-                        <option value="top_middle">top_middle</option>
-                        <option value="top_right">top_right</option>
-                    </select>
-                </label>
-                <label>Radius (R)
-                    <input type="number" id="scan-geom-r" value="1500">
-                </label>
-                <label>Column spacing (ΔX)
-                    <input type="number" id="scan-geom-sx" value="500">
-                </label>
-                <label>Row spacing (ΔY)
-                    <input type="number" id="scan-geom-sy" value="500">
-                </label>
-                </div>
-                <small>Distances are in motor steps. Smaller spacing takes more photos within the circle.</small>
-            </fieldset>
-            <div>Last manual scan: <span id="scan_last">Loading…</span></div>
-            <div role="status"><strong id="scan-mode-status"></strong><span id="scan_progress"></span></div>
-            <p class="scan-mode-hint" id="scan-mode-hint">Circular Scan Well takes multiple photos in one well. Single Shot takes one photo per well across all six.</p>
-            <div class="scan-actions-row" role="group" aria-describedby="scan-mode-hint" aria-label="Run one scan">
-                <button class="scannowbutton" id="btn-scan-circular" type="button">▶ Circular Scan Well</button>
-                <button class="scannowbutton secondary-scan-btn" id="scannowbtn" type="button">6-Chamber Single Shot</button>
-                <button id="btn-stop-scan" type="button" hidden>Stop manual scan</button>
+            <!-- Direct Coordinate Override (Set Current Position) -->
+            <div class="nav-set-row">
+                <span class="nav-goto-label">Set as XY:</span>
+                <input type="number" id="nav-set-x" class="nav-coord-input" placeholder="X" value="0">
+                <input type="number" id="nav-set-y" class="nav-coord-input" placeholder="Y" value="0">
+                <button type="button" id="btn-nav-set-xy" title="Override software stage coordinates without moving motors">Set Current Position</button>
+                <span id="nav-set-status" role="status"></span>
             </div>
 
-            <section class="scan-schedule" aria-labelledby="schedule-title">
-                <h3 class="scan-section-title" id="schedule-title">Schedule automatic scans</h3>
-                <div>Last scheduled scan: <span id="scheduled-scan-last">Loading…</span></div>
-                <form id="scan-schedule-form">
-                    <fieldset disabled>
-                        <div class="scan-schedule-fields">
-                            <label>Scan mode
-                                <select name="mode">
-                                    <option value="six_chamber">6-Chamber Single Shot</option>
-                                    <option value="circular">Circular Scan Well</option>
-                                </select>
-                            </label>
-                            <label>Interval (minutes)
-                                <input required type="number" name="interval" min="1" max="1440" step="1">
-                            </label>
-                        </div>
-                        <small id="schedule-well-note" hidden>Uses the well, R, ΔX and ΔY selected above when you confirm.</small>
-                        <div class="schedule-options">
-                            <button id="schedule-start" type="submit">Start automatic scans</button>
-                            <details id="schedule-advanced">
-                                <summary>Advanced: dates and times</summary>
-                                <div class="scan-schedule-fields">
-                                    <label>Start date <input type="date" name="start_date"></label>
-                                    <label>End date <input type="date" name="end_date"></label>
-                                </div>
-                                <div class="scan-schedule-fields">
-                                    <label>Start time <input type="time" name="start"></label>
-                                    <label>End time <input type="time" name="end"></label>
-                                </div>
-                                <small>Optional daily window in Los Angeles time.</small>
-                                <button type="button" id="schedule-clear-window">Clear dates and times</button>
-                            </details>
-                        </div>
-                    </fieldset>
-                </form>
-                <div id="schedule-active" hidden>
-                    <strong>Automatic scanning enabled</strong>
-                    <p id="schedule-summary"></p>
-                    <p id="schedule-next" hidden>
-                        <strong>Next automatic scan:</strong>
-                        <time id="schedule-next-time"></time>
-                        <span id="schedule-remaining"></span>
-                    </p>
+            <!-- 6-WELL SCAN & LANDMARK VERIFICATION (flat) -->
+            <div id="scan_box">
+                <div class="scan-actions-row" role="group" aria-label="Run one scan">
+                    <button class="scannowbutton" id="scannowbtn" type="button">▶ 6-Well Scan</button>
+                    <button class="stop-scan-btn" id="btn-stop-scan" type="button" disabled>■ Stop Scan</button>
+                    <span class="scan-meta-inline">Last scan: <span id="scan_last">Loading…</span></span>
                 </div>
-                <div id="scheduled-progress" role="status"></div>
-                <button type="button" id="schedule-cancel" hidden>Stop automatic scanning</button>
-                <span id="schedule-feedback" role="status"></span>
+                <div role="status"><strong id="scan-mode-status"></strong><span id="scan_progress"></span></div>
+
+                <details class="scan-schedule" aria-labelledby="schedule-title">
+                    <summary id="schedule-title">Schedule automatic scans</summary>
+                    <div class="scan-meta-inline" style="margin-top:6px;">Last scheduled scan: <span id="scheduled-scan-last">Loading…</span></div>
+                    <form id="scan-schedule-form">
+                        <fieldset disabled>
+                            <div class="scan-schedule-fields">
+                                <label>Interval (minutes)
+                                    <input required type="number" name="interval" min="1" max="1440" step="1">
+                                </label>
+                            </div>
+                            <div class="schedule-options">
+                                <button id="schedule-start" type="submit">Start automatic scans</button>
+                                <details id="schedule-advanced">
+                                    <summary>Advanced: dates and times</summary>
+                                    <div class="scan-schedule-fields">
+                                        <label>Start date <input type="date" name="start_date"></label>
+                                        <label>End date <input type="date" name="end_date"></label>
+                                    </div>
+                                    <div class="scan-schedule-fields">
+                                        <label>Start time <input type="time" name="start"></label>
+                                        <label>End time <input type="time" name="end"></label>
+                                    </div>
+                                    <small>Optional daily window in Los Angeles time.</small>
+                                    <button type="button" id="schedule-clear-window">Clear dates and times</button>
+                                </details>
+                            </div>
+                        </fieldset>
+                    </form>
+                    <div id="schedule-active" hidden>
+                        <strong>Automatic scanning enabled</strong>
+                        <p id="schedule-summary"></p>
+                        <p id="schedule-next" hidden>
+                            <strong>Next automatic scan:</strong>
+                            <time id="schedule-next-time"></time>
+                            <span id="schedule-remaining"></span>
+                        </p>
+                    </div>
+                    <div id="scheduled-progress" role="status"></div>
+                    <button type="button" id="schedule-cancel" hidden>Stop automatic scanning</button>
+                    <span id="schedule-feedback" role="status"></span>
+                </details>
+
+                <!-- Post-Scan (0, 0) Landmark Verification Prompt -->
+                <div id="scan-verify-banner">
+                    <div id="scan-verify-text">
+                        Returned to (0, 0) `bottom_left` landmark. Is the landmark centered in the live stream?
+                    </div>
+                    <button type="button" id="btn-verify-yes">✔ Yes, Centered</button>
+                    <button type="button" id="btn-verify-no">⚠ Drift Detected — Jog &amp; Re-Zero</button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════
+         BOTTOM TABS — Photo Capture | Storage | Log | Explorer (TODO)
+    ════════════════════════════════════ -->
+    <div class="bottom-tabs-wrap">
+        <div class="bottom-tab-bar" role="tablist" aria-label="Dashboard tools">
+            <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="capture">📷 Photo Capture</button>
+            <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
+            <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="log">📜 Log</button>
+            <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="explorer">🔬 Explorer</button>
+        </div>
+
+        <!-- TAB 1: PHOTO CAPTURE (Manual Gallery + Image Browser) -->
+        <div class="bottom-tab-panel" data-panel="capture" hidden>
+            <section id="manual-capture-box" aria-label="Manual Picture Capture">
+                <div class="manual-capture-bar">
+                    <input type="text" id="manual-capture-label" maxlength="60" placeholder="Optional note / label for next photo (e.g. well A1 focus)">
+                    <span id="manual-capture-status" role="status"></span>
+                    <span id="manual-capture-count" class="manual-capture-muted"></span>
+                    <button type="button" id="btn-manual-refresh" class="manual-refresh-btn">Refresh</button>
+                </div>
+
+                <div id="manual-capture-viewer" class="manual-capture-viewer" hidden>
+                    <div class="manual-capture-viewer-bar">
+                        <button type="button" id="manual-prev-btn" title="Newer image">&#9664;</button>
+                        <span id="manual-capture-caption"></span>
+                        <button type="button" id="manual-next-btn" title="Older image">&#9654;</button>
+                        <a id="manual-download-link" class="manual-download-btn" href="#" download>Download</a>
+                    </div>
+                    <img id="manual-preview-img" alt="Selected manual capture">
+                </div>
+
+                <div id="manual-capture-empty" class="manual-capture-muted" style="margin-top:6px;">No manual pictures taken yet.</div>
+                <div id="manual-capture-grid" class="manual-capture-grid"></div>
             </section>
 
-            <!-- Post-Scan (0, 0) Landmark Verification Prompt -->
-            <div id="scan-verify-banner">
-                <div id="scan-verify-text">
-                    Returned to (0, 0) `bottom_left` landmark. Is the landmark centered in the live stream?
+            <div id="capture-browser" class="capture-browser-flat">
+                <div id="cb-layout">
+                    <div id="cb-left">
+                        <div class="cb-section">
+                            <div class="cb-row">
+                                <b class="cb-inline-title">Image Browser</b>
+                                <button id="cb-prev-day" type="button" title="Previous day with scans">&#9664;</button>
+                                <input id="cb-date" type="date">
+                                <button id="cb-next-day" type="button" title="Next day with scans">&#9654;</button>
+                                <button id="cb-latest" type="button">Latest</button>
+                                <span id="cb-date-info" class="cb-muted"></span>
+                            </div>
+
+                            <div id="cb-scan-times" class="cb-row"></div>
+                            <div id="cb-message" class="cb-muted"></div>
+                            <div id="cb-grid"></div>
+
+                            <div class="cb-row" id="cb-actions">
+                                <button id="cb-select-all" type="button">Select all shown</button>
+                                <button id="cb-select-none" type="button">Clear</button>
+                                <button id="cb-download-selected" type="button" disabled>Download selected</button>
+                            </div>
+                        </div>
+
+                        <div class="cb-section" id="cb-range">
+                            <p class="cb-section-title">Download a time range</p>
+                            <div class="cb-row">
+                                From <input id="datetime_from" type="datetime-local">
+                                To <input id="datetime_to" type="datetime-local">
+                                <button id="cb-download-range" type="button">Download range</button>
+                            </div>
+                        </div>
+
+                        <div id="cb-download-status" class="cb-muted"></div>
+                    </div>
+
+                    <div id="cb-viewer" class="cb-section">
+                        <div class="cb-row">
+                            <button id="cb-prev-image" type="button" title="Previous image (left arrow)">&#9664;</button>
+                            <span id="cb-caption"></span>
+                            <button id="cb-next-image" type="button" title="Next image (right arrow)">&#9654;</button>
+                        </div>
+                        <img id="past_image" class="past-img" alt="">
+                    </div>
                 </div>
-                <button type="button" id="btn-verify-yes">✔ Yes, Centered</button>
-                <button type="button" id="btn-verify-no">⚠ Drift Detected — Jog &amp; Re-Zero</button>
             </div>
         </div>
 
-        {% include 'drive_storage_panel.html' %}
-
-        <!-- ACTION LOG -->
-        <div class="action-log-header">
-            <p>Live Action Log</p>
-            <button type="button" id="btn-clear-log">Clear View</button>
+        <!-- TAB 2: STORAGE -->
+        <div class="bottom-tab-panel" data-panel="storage" hidden>
+            {% include 'drive_storage_panel.html' %}
         </div>
-        <div id="action-log"></div>
 
+        <!-- TAB 3: LOG -->
+        <div class="bottom-tab-panel" data-panel="log" hidden>
+            <div class="action-log-header">
+                <p>Live Action Log</p>
+                <button type="button" id="btn-clear-log">Clear View</button>
+            </div>
+            <div id="action-log"></div>
+        </div>
+
+        <!-- TAB 4: EXPLORER (TODO) -->
+        <div class="bottom-tab-panel" data-panel="explorer" hidden>
+            <div class="explorer-todo">
+                <p class="explorer-todo-title">🔬 Explorer — TODO</p>
+                <p class="explorer-todo-sub">Longitudinal Image Explorer tab will be integrated here in a later pass.</p>
+            </div>
+        </div>
     </div>
+
 </div>
 
 <!-- ═══════════════════════════════════
+<<<<<<< HEAD
      BOTTOM ROW — Past Image + Detect
 ════════════════════════════════════ -->
 <div class="bottom-row">
@@ -458,12 +371,16 @@
 <br><br>
 
 <!-- ═══════════════════════════════════
+=======
+>>>>>>> 2991b7ae249b76badeac81b3894f6421b70b4221
      JAVASCRIPT
 ════════════════════════════════════ -->
 <script src="{{ url_for('static', filename='js/socket-log.js') }}"></script>
+<script src="{{ url_for('static', filename='js/plate-map.js') }}"></script>
 <script src="{{ url_for('static', filename='js/stage-motion.js') }}"></script>
 <script src="{{ url_for('static', filename='js/parameters-motors.js') }}"></script>
 <script src="{{ url_for('static', filename='js/scanner-detect.js') }}"></script>
+<script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>

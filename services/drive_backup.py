@@ -20,6 +20,17 @@ DRIVE_START_AT = os.getenv("XYZ_DRIVE_START_AT", "")
 
 log = logging.getLogger(__name__)
 SCOPES = ["https://www.googleapis.com/auth/drive"]
+SHORT_TO_FULL_WELL = {
+    "bl": "bottom_left",
+    "bm": "bottom_middle",
+    "br": "bottom_right",
+    "tl": "top_left",
+    "tm": "top_middle",
+    "tr": "top_right",
+}
+TILE_NAME = re.compile(
+    r"^(?P<short>bl|bm|br|tl|tm|tr)_(?P<x>-?\d+)_(?P<y>-?\d+)_(?P<stamp>\d{8}_\d{6})\.jpg$"
+)
 NAME = re.compile(r"^(?P<well>" + "|".join(map(re.escape, CHAMBER_NAMES)) + r")_(?P<stamp>\d{8}_\d{6})\.jpg$")
 FOLDER_MIME = "application/vnd.google-apps.folder"
 _client_local = threading.local()
@@ -28,7 +39,22 @@ _start_lock = threading.Lock()
 _started = False
 
 
+def parse_tile_name(name):
+    """Parse `<short>_<x>_<y>_<YYYYMMDD_HHMMSS>.jpg` into `(well_full, coord, day)` or None."""
+    match = TILE_NAME.fullmatch(name)
+    if match:
+        try:
+            dt = datetime.datetime.strptime(match["stamp"], "%Y%m%d_%H%M%S")
+            return SHORT_TO_FULL_WELL[match["short"]], f"{match['x']}_{match['y']}", dt.strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return None
+
+
 def parse_name(name):
+    tile = parse_tile_name(name)
+    if tile:
+        return tile[0]
     match = NAME.fullmatch(name)
     if match:
         try:
@@ -116,6 +142,42 @@ def capture_time(name):
     taken = datetime.datetime.strptime(match["stamp"], "%Y%m%d_%H%M%S")
     # Reject ambiguous/nonexistent DST wall times rather than guessing a date.
     return LA_TZ.localize(taken, is_dst=None)
+
+
+def ensure_folder(parent_id, name, cache=None):
+    """
+    Find or create a single child folder `name` under `parent_id`, using optional
+    `cache` (object with `.get(parent_id, name)` and `.put(parent_id, name, folder_id)`).
+    """
+    if cache is not None:
+        cached = cache.get(parent_id, name)
+        if cached:
+            return cached
+    matches = list(list_files(
+        f"'{quote(parent_id)}' in parents and mimeType = '{FOLDER_MIME}' and name = '{quote(name)}'"
+    ))
+    if len(matches) > 1:
+        raise RuntimeError(f"Duplicate Drive folder '{name}' under {parent_id}")
+    if matches:
+        require_lab_owner(matches[0])
+        folder_id = matches[0]["id"]
+    else:
+        folder_id = get_client().files().create(
+            body={"name": name, "parents": [parent_id], "mimeType": FOLDER_MIME},
+            fields="id", supportsAllDrives=True,
+        ).execute()["id"]
+    if cache is not None:
+        cache.put(parent_id, name, folder_id)
+    return folder_id
+
+
+def tile_folder(well_full, coord, day, cache=None):
+    """Resolve `<DRIVE_FOLDER_ID>/<well_full>/<coord>/<YYYY-MM-DD>` folder ID."""
+    if not DRIVE_FOLDER_ID:
+        raise RuntimeError("XYZ_DRIVE_FOLDER_ID is empty.")
+    well_id = ensure_folder(DRIVE_FOLDER_ID, well_full, cache=cache)
+    coord_id = ensure_folder(well_id, coord, cache=cache)
+    return ensure_folder(coord_id, day, cache=cache)
 
 
 def day_folders(day):

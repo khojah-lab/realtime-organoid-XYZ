@@ -17,52 +17,104 @@ body {
     font-size: xx-large;
 }
 
-.subsection-title {
-    font-size: x-large;
-    margin: 16px 0 4px;
-}
-
-.text-muted-note {
-    color: #666;
-    font-family: sans-serif;
-}
-
 /* ── LAYOUT & PANELS ── */
-.top-row    { display: flex; flex-wrap: wrap; padding: 20px 0; }
-.bottom-row { display: flex; flex-wrap: wrap; padding: 10px 0; }
+.page-shell {
+    max-width: 1560px;
+    margin: 0 auto;
+    padding: 10px 14px 18px;
+}
+
+.top-split {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 16px;
+    align-items: start;
+}
+
+@media (max-width: 960px) {
+    .top-split {
+        grid-template-columns: 1fr;
+    }
+}
+
+.col-flat {
+    min-width: 0;
+}
 
 .panel {
     background: #fff;
     border: 1px solid #ccc;
     border-radius: 8px;
-    padding: 20px;
-    margin: 30px 0 0 50px;
+    padding: 12px;
+    margin: 0;
+    min-width: 0;
 }
 
 .panel > p:first-child {
     margin-top: 0;
 }
 
-.imagecontainer {
-    padding-left: 50px;
-    padding-top: 30px;
-    width: 860px;
-    vertical-align: top;
+/* ── BOTTOM TAB STRIP ── */
+.bottom-tabs-wrap {
+    margin-top: 12px;
 }
 
-.slidecontainer {
-    padding-left: 40px;
-    padding-top: 30px;
-    width: 680px;
-    vertical-align: top;
+.bottom-tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    border-bottom: 1px solid #ccc;
+    padding-bottom: 6px;
+    font-family: sans-serif;
 }
 
-.pastimagecontainer,
-.organoiddetectioncontainer {
-    padding-left: 50px;
-    padding-top: 30px;
-    width: 860px;
-    vertical-align: top;
+.bottom-tab-btn {
+    padding: 5px 12px;
+    border: 1px solid #bbb;
+    border-radius: 5px;
+    background: #fff;
+    color: #333;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.bottom-tab-btn:hover {
+    background: #f0f4ff;
+    border-color: #1565c0;
+}
+
+.bottom-tab-btn[aria-selected="true"] {
+    background: #1565c0;
+    color: #fff;
+    border-color: #1565c0;
+}
+
+.bottom-tab-panel {
+    padding-top: 10px;
+}
+
+.bottom-tab-panel[hidden] {
+    display: none;
+}
+
+.explorer-todo {
+    padding: 18px 8px;
+    text-align: center;
+    font-family: sans-serif;
+    color: #555;
+}
+
+.explorer-todo-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #1a237e;
+    margin: 0 0 4px;
+}
+
+.explorer-todo-sub {
+    font-size: 13px;
+    margin: 0;
 }
 
 /* ── HARDWARE ERROR BANNER ── */

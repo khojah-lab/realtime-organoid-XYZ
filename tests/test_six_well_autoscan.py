@@ -1,0 +1,346 @@
+import json
+import re
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from services import cloud_storage, drive_backup, scanner, stage_navigator, storage_manager
+from services.stage_navigator import StageNavigator
+
+FILENAME_RE = re.compile(r"^(bl|bm|br|tl|tm|tr)_-?\d+_-?\d+_\d{8}_\d{6}\.jpg$")
+
+
+class _NoopSteppers:
+    stepper = None
+    x_motor = None
+    y_motor = None
+    kit1 = None
+
+
+def _fake_frame():
+    frame = np.zeros((64, 64, 3), dtype=np.uint8)
+    frame[:, :, 1] = 180
+    return frame
+
+
+class SixWellAutoscanTests(unittest.TestCase):
+    def setUp(self):
+        self._stepper_patch = mock.patch.object(stage_navigator, "stepper_motors", _NoopSteppers())
+        self._stepper_patch.start()
+
+    def tearDown(self):
+        self._stepper_patch.stop()
+
+    def _make_nav(self, tmp_dir: Path) -> StageNavigator:
+        return StageNavigator(state_path=tmp_dir / "stage_position.json", step_delay=0.0)
+
+    def test_default_plan_produces_exact_514_tiles_with_expected_per_well_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            plan = nav.plan_multi_well_circular_scan()
+
+            self.assertEqual(plan["total_tiles"], 514)
+            counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
+            self.assertEqual(
+                counts,
+                {
+                    "bl": 63,
+                    "bm": 96,
+                    "br": 91,
+                    "tl": 67,
+                    "tm": 101,
+                    "tr": 96,
+                },
+            )
+
+    def test_fixed_traversal_order_is_identical_across_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            plan_a = nav.plan_multi_well_circular_scan()
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
+            plan_b = nav.plan_multi_well_circular_scan()
+
+            self.assertEqual(
+                [w["short_id"] for w in plan_a["wells"]],
+                ["bl", "bm", "br", "tr", "tm", "tl"],
+            )
+            self.assertEqual(plan_a, plan_b)
+
+            pts = [(t["x"], t["y"]) for w in plan_a["wells"] for t in w["tiles"]]
+            total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
+            for i in range(len(pts) - 1):
+                total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
+            self.assertEqual(total_steps, 174600)
+
+    def test_s3_and_drive_tile_path_parsing(self):
+        self.assertEqual(
+            cloud_storage.object_key("bl_-300_-1200_20261201_180000.jpg"),
+            "bottom_left/-300_-1200/2026-12-01/bl_-300_-1200_20261201_180000.jpg",
+        )
+        self.assertEqual(
+            cloud_storage.object_key("tm_4000_4000_20261201_230000.jpg"),
+            "top_middle/4000_4000/2026-12-01/tm_4000_4000_20261201_230000.jpg",
+        )
+        self.assertIsNone(cloud_storage.object_key("invalid_name.jpg"))
+        self.assertEqual(
+            drive_backup.parse_tile_name("br_8000_0_20261201_090000.jpg"),
+            ("bottom_right", "8000_0", "2026-12-01"),
+        )
+        self.assertEqual(storage_manager.RETENTION_HOURS, 24)
+        self.assertEqual(storage_manager.RETENTION, 24 * 3600)
+
+    def test_drive_upload_resolves_and_caches_well_coord_date_folders(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            db_path = tmp / "storage_state.sqlite3"
+            sample1 = tmp / "bl_0_0_20261201_010000.jpg"
+            sample2 = tmp / "bl_0_0_20261201_020000.jpg"
+            sample1.write_bytes(b"img-1")
+            sample2.write_bytes(b"img-2")
+
+            created_folders: list[tuple[str, str]] = []
+            uploaded: list[tuple[str, str]] = []
+
+            class _FakeFiles:
+                def create(self, body=None, fields=None, supportsAllDrives=True):
+                    parent = body["parents"][0]
+                    name = body["name"]
+                    created_folders.append((parent, name))
+                    fid = f"fid_{len(created_folders)}"
+                    return mock.Mock(execute=lambda: {"id": fid})
+
+            fake_client = mock.Mock(files=lambda: _FakeFiles())
+
+            with (
+                mock.patch.object(storage_manager, "DB", db_path),
+                mock.patch.object(drive_backup, "DRIVE_FOLDER_ID", "root_drive_id"),
+                mock.patch.object(drive_backup, "validate_destination"),
+                mock.patch.object(drive_backup, "list_files", return_value=[]),
+                mock.patch.object(drive_backup, "get_client", return_value=fake_client),
+                mock.patch.object(
+                    drive_backup,
+                    "upload_one",
+                    side_effect=lambda path, folder_id, digest: uploaded.append((path.name, folder_id)) or f"file_{len(uploaded)}",
+                ),
+            ):
+                r1 = storage_manager.drive_upload(
+                    sample1,
+                    {"name": sample1.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(r1, "file_1")
+                self.assertEqual(
+                    created_folders,
+                    [
+                        ("root_drive_id", "bottom_left"),
+                        ("fid_1", "0_0"),
+                        ("fid_2", "2026-12-01"),
+                    ],
+                )
+
+                # Second upload to the same well/coord/date must reuse cached folder IDs (0 new folder calls)
+                r2 = storage_manager.drive_upload(
+                    sample2,
+                    {"name": sample2.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(r2, "file_2")
+                self.assertEqual(len(created_folders), 3)
+                self.assertEqual(uploaded, [(sample1.name, "fid_3"), (sample2.name, "fid_3")])
+
+    def test_end_to_end_six_well_scan_registers_captures_in_storage_manager(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            nav = self._make_nav(tmp)
+            nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
+
+            timing_dir = tmp / "timing_data"
+            captured_names: list[str] = []
+            emitted: list[tuple[str, dict]] = []
+            cancel = threading.Event()
+
+            def fake_capture(sid, name, taken, jpeg_bytes):
+                self.assertEqual(sid, "scan_sid_1")
+                self.assertIsNotNone(taken.tzinfo)
+                self.assertGreater(len(jpeg_bytes), 0)
+                captured_names.append(name)
+                return str(tmp / name)
+
+            with (
+                mock.patch.object(scanner, "get_navigator", return_value=nav),
+                mock.patch.object(scanner, "capture_fresh_bgr_frame", side_effect=_fake_frame),
+                mock.patch.object(scanner, "set_led"),
+                mock.patch.object(scanner.storage_manager, "capture", side_effect=fake_capture),
+                mock.patch.object(scanner, "emit_socket_event", side_effect=lambda ev, data: emitted.append((ev, data))),
+            ):
+                result = scanner._run_scan("scan_sid_1", cancel, timing_dir=timing_dir)
+
+            self.assertIsNotNone(result)
+            self.assertIn("photos in", result)
+            self.assertEqual((nav.pos["x"], nav.pos["y"]), (0, 0))
+
+            verify_events = [data for ev, data in emitted if ev == "scan_verify_prompt"]
+            self.assertEqual(len(verify_events), 1)
+            self.assertEqual(verify_events[0]["well"], "all_6_wells")
+
+            self.assertEqual(len(captured_names), 28)
+            for name in captured_names:
+                self.assertRegex(name, FILENAME_RE)
+
+            reports = list(timing_dir.glob("scan_timing_*.json"))
+            self.assertEqual(len(reports), 1)
+            report = json.loads(reports[0].read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["storage_scan_id"], "scan_sid_1")
+            self.assertEqual(report["initial_position"], {"x": 8000, "y": 4000})
+            self.assertEqual(report["start_position"], {"x": 0, "y": 0})
+            self.assertEqual(report["well_order"], ["bl", "bm", "br", "tr", "tm", "tl"])
+            self.assertEqual(report["tiles_captured"], 28)
+            self.assertEqual(report["tiles_failed"], 0)
+            self.assertEqual(len(report["per_well"]), 6)
+
+    def test_cancellation_stops_cleanly_and_writes_partial_timing_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            nav = self._make_nav(tmp)
+            nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
+
+            timing_dir = tmp / "timing_data"
+            cancel = threading.Event()
+            frames_taken = {"n": 0}
+
+            def capture_and_cancel():
+                frames_taken["n"] += 1
+                if frames_taken["n"] >= 3:
+                    cancel.set()
+                return _fake_frame()
+
+            with (
+                mock.patch.object(scanner, "get_navigator", return_value=nav),
+                mock.patch.object(scanner, "capture_fresh_bgr_frame", side_effect=capture_and_cancel),
+                mock.patch.object(scanner, "set_led"),
+                mock.patch.object(scanner.storage_manager, "capture", side_effect=lambda sid, name, taken, data: name),
+                mock.patch.object(scanner, "emit_socket_event"),
+            ):
+                result = scanner._run_scan("scan_sid_2", cancel, timing_dir=timing_dir)
+
+            self.assertIsNone(result)
+            reports = list(timing_dir.glob("scan_timing_*.json"))
+            self.assertEqual(len(reports), 1)
+            report = json.loads(reports[0].read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "stopped")
+            self.assertEqual(report["tiles_captured"], 3)
+
+    def test_nav_scan_plan_endpoint_returns_plan_geometry_and_limits(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            with mock.patch.object(motion_routes, "get_navigator", return_value=nav):
+                resp = app.test_client().get("/nav/scan_plan")
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.get_json()
+        self.assertEqual(payload["total_tiles"], 514)
+        self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
+        self.assertEqual(payload["soft_limits"], nav.soft_limits)
+        self.assertEqual(payload["geometry"], nav.geometry)
+
+    def test_nav_set_position_overrides_coordinates_and_clears_uncertainty(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.state["position_uncertain"] = True
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": False}),
+            ):
+                resp = app.test_client().post("/nav/set_position", json={"x": 4000, "y": 4000})
+
+            self.assertEqual(resp.status_code, 200)
+            payload = resp.get_json()
+            self.assertEqual(payload["current_position"]["x"], 4000)
+            self.assertEqual(payload["current_position"]["y"], 4000)
+            self.assertFalse(payload["position_uncertain"])
+
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": True}),
+            ):
+                blocked = app.test_client().post("/nav/set_position", json={"x": 0, "y": 0})
+            self.assertEqual(blocked.status_code, 409)
+
+    def test_scan_progress_tracks_completed_failed_and_resets_on_finish(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            nav = self._make_nav(tmp)
+            nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
+
+            timing_dir = tmp / "timing_data"
+            emitted_status: list[dict] = []
+            cancel = scanner.reserve_scan("six_chamber", source="manual")
+            self.assertIsNotNone(cancel)
+            capture_calls = {"n": 0}
+
+            def capture_with_one_failure(sid, short_id, x, y, *, max_retries=2):
+                idx = capture_calls["n"]
+                capture_calls["n"] += 1
+                if idx == 1:
+                    return None
+                return str(tmp / f"{short_id}_{x}_{y}.jpg")
+
+            with (
+                mock.patch.object(scanner, "get_navigator", return_value=nav),
+                mock.patch.object(scanner, "set_led"),
+                mock.patch.object(scanner, "_capture_tile_photo", side_effect=capture_with_one_failure),
+                mock.patch.object(
+                    scanner,
+                    "emit_socket_event",
+                    side_effect=lambda ev, data: emitted_status.append(data) if ev == "scan_status" else None,
+                ),
+            ):
+                try:
+                    scanner._run_scan("scan_sid_progress", cancel, timing_dir=timing_dir)
+                finally:
+                    scanner.finish_scan_status(cancel, "stopped", "ok")
+
+            progress_events = [s["scan_progress"] for s in emitted_status if s.get("scan_progress")]
+            self.assertTrue(progress_events)
+            tile_events = [
+                p for p in progress_events
+                if p["phase"] == "scanning" and p["current_tile_index"] is not None
+            ]
+            self.assertEqual(tile_events[0]["current_tile_index"], 0)
+            self.assertEqual(tile_events[-1]["current_tile_index"], 27)
+            self.assertEqual(tile_events[0]["total_tiles"], 28)
+
+            returning_events = [p for p in progress_events if p["phase"] == "returning_to_zero"]
+            self.assertEqual(len(returning_events), 1)
+            self.assertIsNone(returning_events[0]["current_tile_index"])
+            self.assertEqual(returning_events[0]["failed_indices"], [1])
+            self.assertEqual(len(returning_events[0]["completed_indices"]), 27)
+            self.assertNotIn(1, returning_events[0]["completed_indices"])
+
+            # Final emitted status after finish_scan_status resets scan_progress to None
+            self.assertIsNone(emitted_status[-1]["scan_progress"])
+            self.assertIsNone(scanner.get_scan_status()["scan_progress"])
+
+
+if __name__ == "__main__":
+    unittest.main()

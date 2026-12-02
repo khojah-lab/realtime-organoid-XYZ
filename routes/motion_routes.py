@@ -7,11 +7,13 @@ camera zoom/focus/autofocus adjustments.
 ────────────────────────────────────────────────────────────────
 """
 
+from contextlib import ExitStack
 import threading
 import time
 from flask import Blueprint, jsonify, request
 
 from config import DEFAULT_MANUAL_STEPS
+from hardware.camera import capture_fresh_bgr_frame
 from hardware.dc_motors import (
     get_motor_states,
     set_all_motors,
@@ -21,7 +23,7 @@ from hardware.dc_motors import (
 )
 from hardware.stepper_motors import release_all
 from routes.main_routes import system_params
-from services.scanner import get_scan_status, request_scan_stop, start_circular_scan
+from services.scanner import autofocus_lock, get_scan_status, request_scan_stop
 from services.stage_navigator import get_navigator
 from services.telemetry import log_event
 
@@ -168,6 +170,19 @@ def nav_state():
     return jsonify(get_navigator().get_public_state())
 
 
+@motion_bp.route("/nav/scan_plan", methods=["GET"])
+def nav_scan_plan():
+    """Return the deterministic 6-well circular scan plan within current soft limits."""
+    nav = get_navigator()
+    plan = nav.plan_multi_well_circular_scan()
+    return jsonify({
+        "wells": plan["wells"],
+        "total_tiles": plan["total_tiles"],
+        "geometry": dict(nav.geometry),
+        "soft_limits": dict(nav.soft_limits),
+    })
+
+
 @motion_bp.route("/nav/zero", methods=["POST"])
 def nav_zero():
     """Set current XY position as (0, 0) (`bottom_left` landmark) and clear uncertainty."""
@@ -188,6 +203,26 @@ def nav_reset_to():
     pos = nav.force_sync_to_bookmark(name)
     log_event(
         f"NAV_SYNC             Synced to {name} -> (X={pos['x']:+d}, Y={pos['y']:+d}) [no motion]"
+    )
+    return jsonify(nav.get_public_state())
+
+
+@motion_bp.route("/nav/set_position", methods=["POST"])
+def nav_set_position():
+    """Override software (X, Y) coordinates to explicit values without moving the motors."""
+    if get_scan_status()["running"]:
+        log_event("NAV_SET_POS_REJECTED Scan in progress")
+        return jsonify({"error": "Scan in progress"}), 409
+    data = request.get_json(silent=True) or request.form or request.args
+    try:
+        tx = int(data["x"])
+        ty = int(data["y"])
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"error": "Provide integer 'x' and 'y'"}), 400
+    nav = get_navigator()
+    pos = nav.set_current_position(tx, ty)
+    log_event(
+        f"NAV_SET_POS          Set current position -> (X={pos['x']:+d}, Y={pos['y']:+d}) [no motion]"
     )
     return jsonify(nav.get_public_state())
 
@@ -313,13 +348,6 @@ def stop_scan():
     return jsonify(status)
 
 
-@motion_bp.route("/nav/scan_well", methods=["POST"])
-def nav_scan_well():
-    data = request.get_json(silent=True) or request.form or request.args
-    result, status = start_circular_scan(data, remember_geometry=True)
-    return jsonify(result), status
-
-
 @motion_bp.route("/nav/verify_landmark", methods=["POST"])
 def nav_verify_landmark():
     """Log operator visual verification of the (0, 0) landmark after a scan."""
@@ -434,6 +462,25 @@ def stage_focus(action):
         return jsonify(error=str(exc)), 409
     finally:
         lock.release()
+
+
+@motion_bp.post("/nav/focus/auto")
+def measure_focus():
+    with ExitStack() as held:
+        for lock in (autofocus_lock, nav_move_lock, *axis_locks.values()):
+            if not lock.acquire(blocking=False):
+                return jsonify(error="Stage is busy. Try again after it stops."), 409
+            held.callback(lock.release)
+        if active_goto is not None or get_scan_status()["running"]:
+            return jsonify(error="Wait until stage motion finishes."), 409
+        nav = get_navigator()
+        try:
+            nav.autofocus(capture_fresh_bgr_frame)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+        except RuntimeError as exc:
+            return jsonify(error=str(exc)), 503
+        return jsonify(nav.get_public_state())
 
 
 @motion_bp.route("/autofocus")

@@ -1,6 +1,5 @@
-/* ── IMAGE BROWSER & DETECTION DISPLAY ── */
-.past-img,
-.detect-img {
+/* ── IMAGE BROWSER DISPLAY ── */
+.past-img {
     width: 800px;
     height: 800px;
     background: #111;
@@ -10,9 +9,21 @@
 }
 
 #capture-browser {
-    flex: 1 1 calc(100% - 100px);
     width: auto;
-    margin-right: 50px;
+    margin: 0;
+}
+
+.capture-browser-flat {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #d0d7de;
+}
+
+.cb-inline-title {
+    font-family: sans-serif;
+    font-size: 13px;
+    color: #1a237e;
+    margin-right: 4px;
 }
 
 #capture-browser button,
