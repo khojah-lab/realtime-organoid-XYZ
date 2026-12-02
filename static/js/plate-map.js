@@ -6,8 +6,7 @@
 
     var SVG_NS = "http://www.w3.org/2000/svg";
     var VIEW_W = 540;
-    var VIEW_H = 290;
-    var PAD = { left: 48, right: 14, top: 12, bottom: 28 };
+    var PAD = { left: 46, right: 8, top: 8, bottom: 26 };
 
     var WELL_SHORT_LABELS = {
         top_left: "TL",
@@ -114,8 +113,9 @@
             legend.innerHTML =
                 '<span class="pm-leg-item"><span class="' + camDotClass + '"></span>Camera' +
                 (isUncertain ? " (Uncertain)" : "") + '</span>' +
+                '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-center"></span>Well center</span>' +
                 '<span class="pm-leg-item"><span class="pm-dot pm-dot-origin"></span>Origin (0,0)</span>' +
-                '<span class="pm-leg-item pm-leg-hint">Click a tile to fill Go to XY</span>';
+                '<span class="pm-leg-item pm-leg-hint">Click a tile to fill XY</span>';
         }
     }
 
@@ -133,7 +133,8 @@
         var spanX = Math.max(1, lims.max_x - lims.min_x);
         var spanY = Math.max(1, lims.max_y - lims.min_y);
         var plotW = VIEW_W - PAD.left - PAD.right;
-        var plotH = VIEW_H - PAD.top - PAD.bottom;
+        var plotH = Math.max(180, Math.min(460, Math.round(plotW * (spanY / spanX))));
+        var viewH = plotH + PAD.top + PAD.bottom;
         var scale = Math.min(plotW / spanX, plotH / spanY);
         var drawW = spanX * scale;
         var drawH = spanY * scale;
@@ -147,7 +148,7 @@
         if (tooltip) tooltip.hidden = true;
 
         var svg = svgEl("svg", {
-            viewBox: "0 0 " + VIEW_W + " " + VIEW_H,
+            viewBox: "0 0 " + VIEW_W + " " + viewH,
             class: "plate-map-svg",
             role: "img",
             "aria-label": "6-well plate camera position map",
@@ -208,7 +209,7 @@
         // Bottom axis label
         svg.appendChild(svgEl("text", {
             x: ox + drawW / 2,
-            y: VIEW_H - 3,
+            y: viewH - 3,
             "text-anchor": "middle",
             "pointer-events": "none",
             class: "pm-axis-label",
@@ -254,12 +255,22 @@
             });
         }
 
+        // Build set of well center coordinates so center tiles can be highlighted
+        var centerKeys = {};
+        Object.keys(bookmarks).forEach(function (name) {
+            var coords = bookmarks[name];
+            if (Array.isArray(coords) && coords.length >= 2) {
+                centerKeys[coords[0] + "," + coords[1]] = true;
+            }
+        });
+
         // Reachable tile coordinate grid (always shown within soft limits)
         var tileW = (geom.step_x || 300) * scale;
         var tileH = (geom.step_y || 300) * scale;
         var tilesG = svgEl("g");
 
         flatTiles.forEach(function (tile, idx) {
+            var isCenter = !!centerKeys[tile.x + "," + tile.y];
             var tileClass = "pm-tile";
             var dotClass = "pm-tile-dot";
 
@@ -278,6 +289,9 @@
                     tileClass += " is-upcoming";
                     dotClass += " is-upcoming";
                 }
+            } else if (isCenter) {
+                tileClass += " is-center";
+                dotClass += " is-center";
             }
 
             var tx = toSvgX(tile.x);
@@ -293,7 +307,7 @@
             tilesG.appendChild(svgEl("circle", {
                 cx: tx,
                 cy: ty,
-                r: "1.3",
+                r: (!scanRunning && isCenter) ? "1.8" : "1.4",
                 "pointer-events": "none",
                 class: dotClass,
             }));
@@ -339,14 +353,13 @@
 
         svg.appendChild(clipped);
 
-        // Well labels (positioned inside the visible soft-limit area)
+        // Well labels (positioned cleanly above each well so they never cover center tiles)
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (!Array.isArray(coords) || coords.length < 2) return;
             var labelText = WELL_SHORT_LABELS[name] || name;
             var lx = Math.max(lims.min_x + 380, Math.min(lims.max_x - 380, coords[0]));
-            var offsetY = name.indexOf("top") === 0 ? 1820 : -180;
-            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + offsetY));
+            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + 1850));
             svg.appendChild(svgEl("text", {
                 x: toSvgX(lx),
                 y: toSvgY(ly),
@@ -430,7 +443,9 @@
             var tile = flatTiles[idx];
             if (!tile) return;
 
-            var text = tile.well + " · (" + fmtSigned(tile.x) + ", " + fmtSigned(tile.y) + ")";
+            var isCenterTile = !!centerKeys[tile.x + "," + tile.y];
+            var text = tile.well + (isCenterTile ? " (center)" : "") +
+                " · (" + fmtSigned(tile.x) + ", " + fmtSigned(tile.y) + ")";
             if (scanRunning) {
                 text += " · #" + (idx + 1) + "/" + flatTiles.length;
             }
@@ -461,6 +476,10 @@
             var yInput = document.getElementById("nav-goto-y");
             if (xInput) xInput.value = tile.x;
             if (yInput) yInput.value = tile.y;
+            var setXInput = document.getElementById("nav-set-x");
+            var setYInput = document.getElementById("nav-set-y");
+            if (setXInput) setXInput.value = tile.x;
+            if (setYInput) setYInput.value = tile.y;
             render();
         });
 

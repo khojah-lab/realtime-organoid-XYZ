@@ -205,6 +205,26 @@ def nav_reset_to():
     return jsonify(nav.get_public_state())
 
 
+@motion_bp.route("/nav/set_position", methods=["POST"])
+def nav_set_position():
+    """Override software (X, Y) coordinates to explicit values without moving the motors."""
+    if get_scan_status()["running"]:
+        log_event("NAV_SET_POS_REJECTED Scan in progress")
+        return jsonify({"error": "Scan in progress"}), 409
+    data = request.get_json(silent=True) or request.form or request.args
+    try:
+        tx = int(data["x"])
+        ty = int(data["y"])
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"error": "Provide integer 'x' and 'y'"}), 400
+    nav = get_navigator()
+    pos = nav.set_current_position(tx, ty)
+    log_event(
+        f"NAV_SET_POS          Set current position -> (X={pos['x']:+d}, Y={pos['y']:+d}) [no motion]"
+    )
+    return jsonify(nav.get_public_state())
+
+
 @motion_bp.route("/nav/mark", methods=["POST"])
 def nav_mark():
     """Save or overwrite a bookmark with current (X, Y) or explicit coordinates."""

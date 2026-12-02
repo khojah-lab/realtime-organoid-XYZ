@@ -80,10 +80,11 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* ── 6-WELL STAGE NAVIGATION & BOOKMARKS ── */
+/* ── 6-WELL STAGE NAVIGATION ── */
 #nav_box {
     background: #f8faf8;
     border-color: #a5d6a7;
+    max-width: 620px;
 }
 
 .nav-box-header {
@@ -185,9 +186,17 @@
     cursor: pointer;
 }
 
-.pm-tile.is-hovered {
-    stroke-width: 1.6;
+.pm-tile.is-center {
+    fill: #f59e0b;
+    fill-opacity: 0.52;
+    stroke: #d97706;
+    stroke-width: 1.1;
     stroke-opacity: 0.95;
+}
+
+.pm-tile.is-hovered {
+    stroke-width: 1.8;
+    stroke-opacity: 1;
 }
 
 .pm-tile.is-locked {
@@ -225,6 +234,11 @@
 .pm-tile-dot {
     fill: #1565c0;
     fill-opacity: 0.65;
+}
+
+.pm-tile-dot.is-center {
+    fill: #b45309;
+    fill-opacity: 1;
 }
 
 .pm-tile-dot.is-upcoming {
@@ -398,6 +412,11 @@
     border: 1px solid #b71c1c;
 }
 
+.pm-swatch-center {
+    background: rgba(245, 158, 11, 0.6);
+    border: 1px solid #d97706;
+}
+
 #plate-map-cam-readout {
     font-family: monospace;
     font-weight: 600;
@@ -488,8 +507,9 @@
     background: #e0e0e0;
 }
 
-/* Direct Coordinate Goto */
-.nav-goto-row {
+/* Direct Coordinate Goto & Set Current Position */
+.nav-goto-row,
+.nav-set-row {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -501,6 +521,29 @@
 
 .nav-goto-label {
     font-size: 12px;
+    min-width: 62px;
+    font-weight: 600;
+    color: #1b5e20;
+}
+
+#btn-nav-set-xy {
+    padding: 4px 10px;
+    border: 1px solid #d97706;
+    border-radius: 4px;
+    background: #fffbeb;
+    color: #92400e;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+#btn-nav-set-xy:hover {
+    background: #fef3c7;
+}
+
+#nav-set-status {
+    font-size: 11px;
+    color: #2e7d32;
 }
 
 .nav-coord-input {

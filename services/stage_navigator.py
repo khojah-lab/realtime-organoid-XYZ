@@ -273,6 +273,19 @@ class StageNavigator:
             self.save_state()
             return dict(self.pos)
 
+    def set_current_position(self, x: int, y: int) -> dict[str, int]:
+        """
+        Software coordinate override: sets current (X, Y) coordinates to `(x, y)`
+        WITHOUT moving the motors, and clears `position_uncertain`.
+        """
+        with self._lock:
+            self.state["current_position"]["x"] = int(x)
+            self.state["current_position"]["y"] = int(y)
+            self.state["in_motion"] = False
+            self.state["position_uncertain"] = False
+            self.save_state()
+            return dict(self.pos)
+
     # ── Clamping & Safe Stepper Movement ──────────────────────
     def clamp_xy(self, target_x: int, target_y: int) -> tuple[int, int, bool]:
         """Clamp (target_x, target_y) to soft_limits. Returns (cx, cy, was_clamped)."""

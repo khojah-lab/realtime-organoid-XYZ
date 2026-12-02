@@ -257,6 +257,35 @@ class SixWellAutoscanTests(unittest.TestCase):
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)
 
+    def test_nav_set_position_overrides_coordinates_and_clears_uncertainty(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.state["position_uncertain"] = True
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": False}),
+            ):
+                resp = app.test_client().post("/nav/set_position", json={"x": 4050, "y": 4250})
+
+            self.assertEqual(resp.status_code, 200)
+            payload = resp.get_json()
+            self.assertEqual(payload["current_position"]["x"], 4050)
+            self.assertEqual(payload["current_position"]["y"], 4250)
+            self.assertFalse(payload["position_uncertain"])
+
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": True}),
+            ):
+                blocked = app.test_client().post("/nav/set_position", json={"x": 0, "y": 0})
+            self.assertEqual(blocked.status_code, 409)
+
     def test_scan_progress_tracks_completed_failed_and_resets_on_finish(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d).resolve()
