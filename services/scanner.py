@@ -9,9 +9,12 @@ real-time UI status updates.
 
 import datetime
 import json
+import os
 import re
 import threading
 import time
+import uuid
+from pathlib import Path
 import cv2
 import pytz
 
@@ -20,13 +23,14 @@ from config import (
     BASE_DIR,
     LA_TZ,
     CAPTURE_JPEG_QUALITY,
-    CHAMBER_NAMES,
 )
 from hardware.camera import capture_fresh_bgr_frame
 from hardware.gpio_control import set_led
 from services.stage_navigator import get_navigator
 from services import storage_manager
 from services.telemetry import Timer, emit_socket_event, log_event
+
+TIMING_DATA_DIR = BASE_DIR / "timing_data"
 
 # ── Scan Status State (shared with UI) ────────────────────────
 _scan_record_dir = BASE_DIR / "state"
@@ -84,7 +88,7 @@ def finish_scan_status(cancel, stopped_message, result="Failed"):
         if cancel.is_set():
             scan_status["current_step"] = stopped_message
             result = "Stopped"
-        mode = "Circular Scan Well" if scan_status["mode"] == "circular" else "6-Chamber Single Shot"
+        mode = "6-Well Scan"
         timestamp = datetime.datetime.now(LA_TZ).strftime("%Y-%m-%d %H:%M %Z")
         record = f"{timestamp} · {mode} · {result}"
         scan_status["last_scan"] = record
@@ -124,6 +128,78 @@ def take_scan_photo(chamber_name: str, drive_session=None) -> str | None:
         return None
 
 
+def _format_duration(seconds: float) -> str:
+    secs = max(0, int(round(seconds)))
+    mins, rem = divmod(secs, 60)
+    hours, mins = divmod(mins, 60)
+    if hours:
+        return f"{hours}h {mins:02d}m {rem:02d}s"
+    if mins:
+        return f"{mins}m {rem:02d}s"
+    return f"{rem}s"
+
+
+def _atomic_write_file(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.part")
+    try:
+        with temp.open("xb") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+def _capture_tile_photo(
+    sid: str,
+    short_id: str,
+    x: int,
+    y: int,
+    *,
+    max_retries: int = 2,
+) -> str | None:
+    """
+    Capture one fresh BGR frame and register it in `storage_manager` as:
+      <wellid>_<x>_<y>_<YYYYMMDD_HHMMSS>.jpg
+    """
+    frame = None
+    for attempt in range(max_retries + 1):
+        frame = capture_fresh_bgr_frame()
+        if frame is not None:
+            break
+        if attempt < max_retries:
+            time.sleep(0.15)
+
+    if frame is None:
+        print(f"[SCAN] Capture failed at {short_id} ({x}, {y}): camera frame unavailable")
+        return None
+
+    ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, CAPTURE_JPEG_QUALITY])
+    if not ok:
+        print(f"[SCAN] JPEG encoding failed at {short_id} ({x}, {y})")
+        return None
+
+    jpeg_bytes = encoded.tobytes()
+    now = datetime.datetime.now(LA_TZ)
+    for offset_sec in range(3):
+        candidate_time = now + datetime.timedelta(seconds=offset_sec)
+        name = f"{short_id}_{int(x)}_{int(y)}_{candidate_time.strftime('%Y%m%d_%H%M%S')}.jpg"
+        try:
+            return storage_manager.capture(sid, name, candidate_time, jpeg_bytes)
+        except ValueError as exc:
+            if "already exists" in str(exc) and offset_sec < 2:
+                continue
+            print(f"[SCAN] Storage capture failed for {name}: {exc}")
+            return None
+        except Exception as exc:
+            print(f"[SCAN] Storage capture failed for {name}: {exc}")
+            return None
+    return None
+
+
 def run_scan() -> None:
     cancel = reserve_scan("six_chamber")
     if cancel is None:
@@ -149,213 +225,232 @@ def _run_reserved_scan(cancel):
             result = "Failed"
             raise
         finally:
-            finish_scan_status(cancel, "Six-chamber scan stopped.", result)
+            finish_scan_status(cancel, "6-well scan stopped.", result)
 
 
-def _run_scan(drive_session, cancel) -> None:
-    """Execute a full 6-chamber automated scan while keeping the camera stream active."""
+def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None:
+    """
+    Execute the fixed-order 6-well circular scan (default 535 photos),
+    starting and ending at (0, 0), registering every JPEG through
+    `storage_manager` (for Drive/S3 `<well>/<coord>/<date>/` upload)
+    and writing a timing summary JSON under `timing_data/`.
+    """
     nav = get_navigator()
-    if nav.state["position_uncertain"]:
+    if nav.state.get("position_uncertain"):
         raise ValueError("Stage position uncertain. Align to a known well and Sync before scanning.")
-    # Capture filenames use "center"; navigation bookmarks use "middle".
-    targets = {name: tuple(nav.bookmarks[name.replace("_center", "_middle")])
-               for name in CHAMBER_NAMES}
 
-    def move_to_chamber(name):
-        x, y = targets[name]
-        scan_status["current_step"] = f"Moving to {name} ({x}, {y})..."
-        emit_socket_event("scan_status", scan_status)
-        pos = nav.move_to(x, y, cancel=cancel)
-        if cancel.is_set():
-            return False
-        if (pos["x"], pos["y"]) != (x, y):
-            raise ValueError(f"Could not reach {name} at ({x}, {y}). Check the bookmark and stage limits.")
-        return not cancel.wait(1.0)
+    geom = dict(nav.geometry)
+    radius = int(geom["well_radius_steps"])
+    step_x = int(geom["step_x"])
+    step_y = int(geom["step_y"])
+    settle_sec = float(geom.get("move_settle_sec", 0.5))
 
-    log_event("SCAN_START")
-    scan_status["running"]      = True
-    scan_status["current_step"] = "Starting scan..."
+    initial_pos = {"x": int(nav.pos["x"]), "y": int(nav.pos["y"])}
+    start_pos = {"x": 0, "y": 0}
+    plan = nav.plan_multi_well_circular_scan(
+        radius=radius,
+        step_x=step_x,
+        step_y=step_y,
+    )
+    planned_wells = plan["wells"]
+    total_tiles = int(plan["total_tiles"])
+    if not planned_wells or total_tiles == 0:
+        raise ValueError("No tiles fit within circle and soft limits across any well.")
+
+    report_dir = Path(timing_dir) if timing_dir is not None else TIMING_DATA_DIR
+    report_dir.mkdir(parents=True, exist_ok=True)
+
+    scan_id = datetime.datetime.now(LA_TZ).strftime("%Y%m%d_%H%M%S")
+    well_order_short = [w["short_id"] for w in planned_wells]
+
+    log_event(
+        f"SCAN_6WELL_START     order={','.join(well_order_short)} "
+        f"(R={radius}, step={step_x}x{step_y}, {total_tiles} tiles)"
+    )
+    scan_status["running"] = True
+    scan_status["current_step"] = (
+        f"Starting 6-well scan ({total_tiles} tiles, order: {' → '.join(well_order_short)})..."
+    )
     emit_socket_event("scan_status", scan_status)
 
     set_led(True)
     emit_socket_event("led_state", {"state": True})
-    print("  [LED] ON for scan")
+    print(f"  [LED] ON for 6-well circular scan ({total_tiles} tiles)")
+
+    t_scan_start = time.perf_counter()
+    captured = 0
+    failed = 0
+    tiles_done = 0
+    total_move_sec = 0.0
+    total_settle_sec = 0.0
+    total_capture_sec = 0.0
+    initial_move_to_zero_sec = 0.0
+    return_to_zero_sec = 0.0
+    per_well_summary: list[dict] = []
+    status_label = "completed"
 
     with Timer("FULL_SCAN"):
         try:
-            scan_start     = time.time()
-            captured_files = []
-
-            print("=" * 45)
-            print("  AUTOMATED CHAMBER SCAN — 6 chambers")
-            print("=" * 45)
-
-            for i, chamber in enumerate(CHAMBER_NAMES):
-                if cancel.is_set() or not move_to_chamber(chamber):
-                    return
-
-                total = len(CHAMBER_NAMES)
-                scan_status["current_step"] = f"Capturing {chamber} ({i+1}/{total})..."
+            if (int(nav.pos["x"]), int(nav.pos["y"])) != (0, 0):
+                scan_status["current_step"] = "Moving to (0, 0) start landmark..."
                 emit_socket_event("scan_status", scan_status)
-                print(f"\n  Chamber {i+1}/{total}: {chamber}")
+                t_init = time.perf_counter()
+                nav.move_to(0, 0, cancel=cancel)
+                initial_move_to_zero_sec = time.perf_counter() - t_init
                 if cancel.is_set():
-                    return
-                fname = take_scan_photo(chamber, drive_session)
+                    status_label = "stopped"
+                    return None
 
-                if fname:
-                    captured_files.append(fname)
-                    print(f"  ✓ Chamber {i+1} complete\n")
-                else:
-                    print(f"  ⚠ Chamber {i+1} photo failed\n")
-
-            elapsed = time.time() - scan_start
-            print(f"  Captures done: {len(captured_files)}/{len(CHAMBER_NAMES)} in {elapsed:.0f}s")
-
-            print("\n" + "=" * 45)
-            print("  RETURNING TO START POSITION (bottom_right)")
-            print("=" * 45)
-
-            scan_status["current_step"] = "Returning to start..."
-            emit_socket_event("scan_status", scan_status)
-
-            if move_to_chamber("bottom_right"):
-                print("  Returned to bottom_right")
-            return f"{len(captured_files)}/{len(CHAMBER_NAMES)} photos saved"
-
-        finally:
-            set_led(False)
-            emit_socket_event("led_state", {"state": False})
-            print("  [LED] OFF after scan\n")
-
-            if not cancel.is_set():
-                scan_status["current_step"] = ""
-
-
-def start_circular_scan(data, *, remember_geometry=False, source="manual"):
-    if get_scan_status()["running"]:
-        return {"error": "A scan is already running"}, 409
-
-    nav = get_navigator()
-    if nav.state.get("position_uncertain"):
-        log_event("SCAN_REJECTED        Stage position uncertain; zero or sync required")
-        return {
-            "error": "Stage position is marked UNCERTAIN after an interrupted move. Zero or Sync first."
-        }, 409
-
-    well_name = (data.get("well") or "bottom_middle").strip()
-    if well_name not in nav.bookmarks:
-        return {"error": f"Unknown bookmark '{well_name}'"}, 400
-
-    geom = dict(nav.geometry)
-    try:
-        if all(k in data and data[k] not in (None, "") for k in ("radius", "step_x", "step_y")):
-            radius, sx, sy = (int(data[k]) for k in ("radius", "step_x", "step_y"))
-            if min(radius, sx, sy) < 1:
-                raise ValueError("Radius and step sizes must be positive.")
-            if remember_geometry:
-                nav.set_geometry(radius, sx, sy)
-            geom.update(well_radius_steps=radius, step_x=sx, step_y=sy)
-    except ValueError as e:
-        return {"error": str(e)}, 400
-
-    cx, cy = nav.bookmarks[well_name]
-    tiles = nav.generate_circular_grid(
-        center_x=cx,
-        center_y=cy,
-        radius=int(geom["well_radius_steps"]),
-        step_x=int(geom["step_x"]),
-        step_y=int(geom["step_y"]),
-    )
-    if not tiles:
-        return {"error": "No tiles fit within circle and soft limits"}, 400
-
-    cancel = reserve_scan("circular", source=source)
-    if cancel is None:
-        return {"error": "A scan is already running"}, 409
-
-    def run_circular_scan():
-        t_start = time.perf_counter()
-        scan_status["running"] = True
-        scan_status["current_step"] = f"Starting circular scan on {well_name} ({len(tiles)} tiles)..."
-        emit_socket_event("scan_status", scan_status)
-
-        set_led(True)
-        emit_socket_event("led_state", {"state": True})
-
-        log_event(
-            f"SCAN_WELL_START      {well_name} (R={geom['well_radius_steps']}, "
-            f"step={geom['step_x']}x{geom['step_y']}, {len(tiles)} tiles)"
-        )
-
-        settle_sec = float(geom.get("move_settle_sec", 0.5))
-        captured = 0
-
-        try:
-            for idx, tile in enumerate(tiles, 1):
+            for w_idx, well_plan in enumerate(planned_wells, 1):
                 if cancel.is_set():
-                    return
-                tx, ty = tile["x"], tile["y"]
-                r_idx, c_idx = tile["row"], tile["col"]
-                scan_status["current_step"] = (
-                    f"{well_name} tile {idx}/{len(tiles)} (r{r_idx:02d}_c{c_idx:02d}) @ ({tx:+d}, {ty:+d})"
-                )
-                emit_socket_event("scan_status", scan_status)
+                    status_label = "stopped"
+                    return None
 
-                t_tile = time.perf_counter()
-                pos = nav.move_to(tx, ty, cancel=cancel)
-                if cancel.wait(max(0, settle_sec)):
-                    return
+                well_name = well_plan["well"]
+                short_id = well_plan["short_id"]
+                tiles = well_plan["tiles"]
+                t_well_start = time.perf_counter()
+                well_captured = 0
+                well_failed = 0
+                well_move_sec = 0.0
+                well_settle_sec = 0.0
+                well_capture_sec = 0.0
 
-                tile_label = f"{well_name}_r{r_idx:02d}_c{c_idx:02d}"
-                saved = take_scan_photo(tile_label)
-                if saved:
-                    captured += 1
-                tile_us = int((time.perf_counter() - t_tile) * 1_000_000)
-                log_event(
-                    f"SCAN_TILE [{idx:02d}/{len(tiles):02d}]    {tile_label} @ (X={pos['x']:+d}, Y={pos['y']:+d})",
-                    latency_us=tile_us,
-                )
+                log_event(f"SCAN_WELL_BEGIN      [{w_idx}/{len(planned_wells)}] {well_name} ({short_id}, {len(tiles)} tiles)")
+
+                for tile in tiles:
+                    if cancel.is_set():
+                        status_label = "stopped"
+                        return None
+
+                    tx, ty = tile["x"], tile["y"]
+                    elapsed = time.perf_counter() - t_scan_start
+                    eta_str = ""
+                    if tiles_done > 0:
+                        avg = elapsed / tiles_done
+                        eta_str = f" · ETA {_format_duration(avg * (total_tiles - tiles_done))}"
+
+                    scan_status["current_step"] = (
+                        f"Well {w_idx}/{len(planned_wells)} ({short_id}) · "
+                        f"Tile {tiles_done + 1}/{total_tiles} @ ({tx:+d}, {ty:+d}) · "
+                        f"{_format_duration(elapsed)} elapsed{eta_str}"
+                    )
+                    emit_socket_event("scan_status", scan_status)
+
+                    t0 = time.perf_counter()
+                    pos = nav.move_to(tx, ty, cancel=cancel)
+                    t_move = time.perf_counter() - t0
+                    well_move_sec += t_move
+                    total_move_sec += t_move
+
+                    if cancel.is_set():
+                        status_label = "stopped"
+                        return None
+
+                    t1 = time.perf_counter()
+                    if cancel.wait(max(0.0, settle_sec)):
+                        status_label = "stopped"
+                        return None
+                    t_settle = time.perf_counter() - t1
+                    well_settle_sec += t_settle
+                    total_settle_sec += t_settle
+
+                    t2 = time.perf_counter()
+                    saved_path = _capture_tile_photo(sid, short_id, pos["x"], pos["y"])
+                    t_cap = time.perf_counter() - t2
+                    well_capture_sec += t_cap
+                    total_capture_sec += t_cap
+                    tiles_done += 1
+
+                    if saved_path is not None:
+                        captured += 1
+                        well_captured += 1
+                    else:
+                        failed += 1
+                        well_failed += 1
+
+                per_well_summary.append({
+                    "well": well_name,
+                    "short_id": short_id,
+                    "tiles_planned": len(tiles),
+                    "tiles_captured": well_captured,
+                    "tiles_failed": well_failed,
+                    "elapsed_sec": round(time.perf_counter() - t_well_start, 2),
+                    "move_sec": round(well_move_sec, 2),
+                    "settle_sec": round(well_settle_sec, 2),
+                    "capture_sec": round(well_capture_sec, 2),
+                })
 
             scan_status["current_step"] = "Returning to (0, 0) landmark..."
             emit_socket_event("scan_status", scan_status)
+            t_ret = time.perf_counter()
             pos = nav.move_to(0, 0, cancel=cancel)
+            return_to_zero_sec = time.perf_counter() - t_ret
             if cancel.is_set():
-                return
-            total_us = int((time.perf_counter() - t_start) * 1_000_000)
+                status_label = "stopped"
+                return None
+
+            total_elapsed = time.perf_counter() - t_scan_start
             log_event(
                 f"SCAN_RETURN_ZERO     Arrived at (X={pos['x']:+d}, Y={pos['y']:+d}) — "
-                f"{captured}/{len(tiles)} tiles captured, awaiting landmark check",
-                latency_us=total_us,
+                f"{captured}/{total_tiles} tiles in {_format_duration(total_elapsed)}, awaiting landmark check",
+                latency_us=int(total_elapsed * 1_000_000),
             )
             emit_socket_event(
                 "scan_verify_prompt",
                 {
-                    "well": well_name,
+                    "well": "all_6_wells",
                     "tiles_captured": captured,
-                    "tiles_total": len(tiles),
+                    "tiles_total": total_tiles,
                     "position": pos,
                 },
             )
-            return f"{captured}/{len(tiles)} photos saved"
+            return f"{captured}/{total_tiles} photos in {_format_duration(total_elapsed)}"
+
         finally:
             set_led(False)
             emit_socket_event("led_state", {"state": False})
+            print("  [LED] OFF after 6-well scan\n")
+
+            total_elapsed = time.perf_counter() - t_scan_start
+            timing_report = {
+                "scan_id": scan_id,
+                "storage_scan_id": sid,
+                "status": status_label,
+                "initial_position": initial_pos,
+                "start_position": start_pos,
+                "well_order": well_order_short,
+                "geometry": {
+                    "radius": radius,
+                    "step_x": step_x,
+                    "step_y": step_y,
+                    "settle_sec": settle_sec,
+                },
+                "soft_limits": dict(nav.soft_limits),
+                "tiles_planned": total_tiles,
+                "tiles_captured": captured,
+                "tiles_failed": failed,
+                "total_elapsed_sec": round(total_elapsed, 2),
+                "initial_move_to_zero_sec": round(initial_move_to_zero_sec, 2),
+                "total_move_sec": round(total_move_sec, 2),
+                "total_settle_sec": round(total_settle_sec, 2),
+                "total_capture_sec": round(total_capture_sec, 2),
+                "return_to_zero_sec": round(return_to_zero_sec, 2),
+                "per_well": per_well_summary,
+            }
+            report_path = report_dir / f"scan_timing_{scan_id}.json"
+            try:
+                _atomic_write_file(report_path, json.dumps(timing_report, indent=2).encode("utf-8"))
+            except OSError as exc:
+                print(f"[SCAN] Could not write timing report: {exc}")
+
+            log_event(
+                f"SCAN_6WELL_END       status={status_label} {captured}/{total_tiles} photos "
+                f"(failed={failed}) in {_format_duration(total_elapsed)}",
+                latency_us=int(total_elapsed * 1_000_000),
+            )
             if not cancel.is_set():
                 scan_status["current_step"] = ""
-
-    def worker():
-        result = "Failed"
-        try:
-            result = run_circular_scan()
-        finally:
-            finish_scan_status(cancel, "Circular scan stopped.", result)
-
-    try:
-        threading.Thread(target=worker, daemon=True).start()
-    except RuntimeError:
-        finish_scan_status(cancel, "Scan could not start.")
-        raise
-    return {"status": "started", "well": well_name, "tiles": len(tiles)}, 200
 
 
 _schedule_changed = threading.Condition()
@@ -393,18 +488,7 @@ def validate_schedule(data):
             settings[key] = value
     if settings.get("end_date") and settings.get("start_date", "") > settings["end_date"]:
         raise ValueError("End date must be on or after the start date.")
-    mode = data.get("mode", "six_chamber")
-    if mode not in ("six_chamber", "circular"):
-        raise ValueError("Select a scan mode.")
-    settings["mode"] = mode
-    if mode == "circular":
-        params = data.get("circular")
-        if not isinstance(params, dict) or not isinstance(params.get("well"), str) or not params["well"]:
-            raise ValueError("Select a well for the circular scan.")
-        for key in ("radius", "step_x", "step_y"):
-            if type(params.get(key)) is not int or params[key] < 1:
-                raise ValueError("Circular radius and step sizes must be positive whole numbers.")
-        settings["circular"] = {k: params[k] for k in ("well", "radius", "step_x", "step_y")}
+    settings["mode"] = "six_chamber"
     return settings
 
 
@@ -430,19 +514,14 @@ def window_day(settings, local):
 
 
 def launch_scheduled_scan(settings):
-    if settings["mode"] == "circular":
-        result, status = start_circular_scan(settings["circular"], source="scheduled")
-        if status != 200:
-            raise ValueError(result["error"])
-    else:
-        cancel = reserve_scan("six_chamber", source="scheduled")
-        if cancel is None:
-            raise ValueError("A scan is already running.")
-        try:
-            threading.Thread(target=_run_reserved_scan, args=(cancel,), daemon=True).start()
-        except RuntimeError:
-            finish_scan_status(cancel, "Scan could not start.")
-            raise
+    cancel = reserve_scan("six_chamber", source="scheduled")
+    if cancel is None:
+        raise ValueError("A scan is already running.")
+    try:
+        threading.Thread(target=_run_reserved_scan, args=(cancel,), daemon=True).start()
+    except RuntimeError:
+        finish_scan_status(cancel, "Scan could not start.")
+        raise
 
 
 def persist_schedule(settings):

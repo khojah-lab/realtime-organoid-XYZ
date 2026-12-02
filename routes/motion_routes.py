@@ -21,7 +21,7 @@ from hardware.dc_motors import (
 )
 from hardware.stepper_motors import release_all
 from routes.main_routes import system_params
-from services.scanner import get_scan_status, request_scan_stop, start_circular_scan
+from services.scanner import get_scan_status, request_scan_stop
 from services.stage_navigator import get_navigator
 from services.telemetry import log_event
 
@@ -311,13 +311,6 @@ def nav_goto():
 def stop_scan():
     status = request_scan_stop()
     return jsonify(status)
-
-
-@motion_bp.route("/nav/scan_well", methods=["POST"])
-def nav_scan_well():
-    data = request.get_json(silent=True) or request.form or request.args
-    result, status = start_circular_scan(data, remember_geometry=True)
-    return jsonify(result), status
 
 
 @motion_bp.route("/nav/verify_landmark", methods=["POST"])

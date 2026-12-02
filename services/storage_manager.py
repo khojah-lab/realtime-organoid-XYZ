@@ -13,7 +13,8 @@ from config import BASE_DIR, IMAGE_DIR, DRIVE_FOLDER_ID, S3_BUCKET, LA_TZ
 DB = BASE_DIR / 'storage_state.sqlite3'
 ROOTS = {'original': Path(IMAGE_DIR), 'aws': BASE_DIR / 'aws_spool', 'drive': BASE_DIR / 'drive_spool_v2'}
 MODES = {'aws': ('aws',), 'drive': ('drive',), 'both': ('aws', 'drive')}
-RETENTION = 7 * 86400
+RETENTION_HOURS = max(0, int(os.getenv('XYZ_LOCAL_RETENTION_HOURS', '24')))
+RETENTION = RETENTION_HOURS * 3600
 
 @contextlib.contextmanager
 def connect():
@@ -31,6 +32,8 @@ def connect():
         CREATE TABLE IF NOT EXISTS workers(provider TEXT PRIMARY KEY, paused INTEGER DEFAULT 0,
           heartbeat REAL, error TEXT, capacity TEXT);
         CREATE TABLE IF NOT EXISTS audit(at REAL, action TEXT, detail TEXT);
+        CREATE TABLE IF NOT EXISTS drive_folders(root TEXT, parent TEXT, name TEXT, folder_id TEXT,
+          PRIMARY KEY(root,parent,name));
         CREATE INDEX IF NOT EXISTS job_queue ON jobs(provider,required,verified,next_try);
         CREATE INDEX IF NOT EXISTS original_age ON originals(deleted,taken);
         ''')
@@ -81,10 +84,8 @@ def set_mode(mode):
         from services.cloud_storage import get_client
         get_client().head_bucket(Bucket=S3_BUCKET)
     if 'drive' in MODES[mode]:
-        import datetime
         from services import drive_backup as drive
         drive.validate_destination()
-        drive.day_folders(datetime.datetime.now(LA_TZ).strftime('%Y-%m-%d'))
     with connect() as db:
         db.execute('UPDATE settings SET mode=? WHERE id=1', (mode,))
         db.execute('INSERT INTO audit VALUES(?,?,?)', (time.time(),'mode',mode))
@@ -139,14 +140,60 @@ def aws_upload(path, row):
         check()
     return key
 
-def drive_upload(path,row):
+class _DriveFolderCache:
+    """SQLite-backed Drive folder-ID cache keyed by (root, parent_id, child_name)."""
+
+    def __init__(self, root: str) -> None:
+        self.root = root
+
+    def get(self, parent_id: str, name: str) -> str | None:
+        with connect() as db:
+            row = db.execute(
+                'SELECT folder_id FROM drive_folders WHERE root=? AND parent=? AND name=?',
+                (self.root, parent_id, name),
+            ).fetchone()
+            return row[0] if row else None
+
+    def put(self, parent_id: str, name: str, folder_id: str) -> None:
+        with connect() as db:
+            db.execute(
+                'INSERT OR REPLACE INTO drive_folders(root,parent,name,folder_id) VALUES(?,?,?,?)',
+                (self.root, parent_id, name, folder_id),
+            )
+
+    def clear(self) -> None:
+        with connect() as db:
+            db.execute('DELETE FROM drive_folders WHERE root=?', (self.root,))
+
+
+def drive_upload(path, row):
     import datetime
     from services import drive_backup as drive
-    if row['destination'] != drive.DRIVE_FOLDER_ID: raise RuntimeError('Restore queued Drive destination configuration')
+    if row['destination'] != drive.DRIVE_FOLDER_ID:
+        raise RuntimeError('Restore queued Drive destination configuration')
     drive.validate_destination()
+
+    tile = drive.parse_tile_name(row['name'])
+    if tile is not None:
+        well_full, coord, day = tile
+        cache = _DriveFolderCache(row['destination'])
+        digest_md5 = drive.checksum(path)
+        try:
+            folder_id = drive.tile_folder(well_full, coord, day, cache=cache)
+            return drive.upload_one(path, folder_id, digest_md5)
+        except Exception as exc:
+            # If a cached folder was deleted/moved on Drive, clear cache and retry once.
+            if '404' in str(exc) or 'notFound' in str(exc):
+                cache.clear()
+                folder_id = drive.tile_folder(well_full, coord, day, cache=cache)
+                return drive.upload_one(path, folder_id, digest_md5)
+            raise
+
     well = drive.parse_name(row['name'])
-    day = datetime.datetime.fromtimestamp(row['taken'],LA_TZ).strftime('%Y-%m-%d')
-    return drive.upload_one(path,drive.day_folders(day)[well],drive.checksum(path))
+    if not well:
+        raise ValueError(f"Unrecognized capture filename for Drive upload: {row['name']}")
+    day = datetime.datetime.fromtimestamp(row['taken'], LA_TZ).strftime('%Y-%m-%d')
+    return drive.upload_one(path, drive.day_folders(day)[well], drive.checksum(path))
 
 def process_one(provider, upload=None):
     with connect() as db:
@@ -256,7 +303,8 @@ def pause(provider, paused):
 
 def status():
     with connect() as db:
-        result=dict(mode=db.execute('SELECT mode FROM settings').fetchone()[0],disk=space(),retention_days=7)
+        result=dict(mode=db.execute('SELECT mode FROM settings').fetchone()[0],disk=space(),
+                    retention_hours=RETENTION_HOURS,retention_days=round(RETENTION_HOURS/24,2))
         result['last_scan']=dict(r) if (r:=db.execute('SELECT * FROM scans ORDER BY started DESC LIMIT 1').fetchone()) else None
         result['providers']={}
         for p in ('aws','drive'):

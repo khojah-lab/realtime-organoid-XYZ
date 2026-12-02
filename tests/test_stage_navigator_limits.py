@@ -2,12 +2,23 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from services import stage_navigator
 from services.stage_navigator import StageNavigator
+
+
+class _NoopSteppers:
+    stepper = None
+    x_motor = None
+    y_motor = None
+    kit1 = None
 
 
 class TestStageNavigatorLimits(unittest.TestCase):
     def setUp(self):
+        self._stepper_patch = mock.patch.object(stage_navigator, "stepper_motors", _NoopSteppers())
+        self._stepper_patch.start()
         self.tmpdir = tempfile.TemporaryDirectory()
         self.state_path = Path(self.tmpdir.name) / "stage_position.json"
         self.nav = StageNavigator(state_path=self.state_path, step_delay=0.0)
@@ -16,6 +27,7 @@ class TestStageNavigatorLimits(unittest.TestCase):
 
     def tearDown(self):
         self.tmpdir.cleanup()
+        self._stepper_patch.stop()
 
     def test_in_bounds_jog_xy_and_z(self):
         pos = self.nav.jog_axis("x", -500, self.cancel)
@@ -52,6 +64,18 @@ class TestStageNavigatorLimits(unittest.TestCase):
         # Moving positive (+X) back toward the valid range must step normally without jumping
         pos = self.nav.jog_axis("x", 50, self.cancel)
         self.assertEqual(pos["x"], -2050)
+
+    def test_default_soft_limits_clamp_x_at_minus_600_and_9300(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = StageNavigator(state_path=Path(d) / "fresh_state.json", step_delay=0.0)
+            self.assertEqual(
+                nav.soft_limits,
+                {"min_x": -600, "max_x": 9300, "min_y": -1200, "max_y": 6500},
+            )
+            pos = nav.move_to(-1000, 0)
+            self.assertEqual(pos["x"], -600)
+            pos = nav.move_to(9600, 0)
+            self.assertEqual(pos["x"], 9300)
 
 
 if __name__ == "__main__":

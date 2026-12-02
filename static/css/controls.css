@@ -301,6 +301,29 @@
     background-color: #37474f;
 }
 
+.stop-scan-btn {
+    border: none;
+    border-radius: 4px;
+    background-color: #c62828;
+    color: #fff;
+    padding: 6px 15px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    display: inline-block;
+}
+
+.stop-scan-btn:hover:not(:disabled) {
+    background-color: #8e0000;
+}
+
+.stop-scan-btn:disabled {
+    background-color: #e0b4b4;
+    color: #fff;
+    cursor: not-allowed;
+    opacity: 0.7;
+}
+
 /* ── MANUAL PICTURE CAPTURE & RECENT GALLERY ── */
 .manual-capture-box {
     margin-top: 16px;

@@ -32,6 +32,32 @@ from hardware import stepper_motors
 from services.telemetry import emit_socket_event, log_event
 
 DEFAULT_STATE_PATH = BASE_DIR / "state" / "stage_position.json"
+WELL_SHORT_IDS: dict[str, str] = {
+    "bottom_left": "bl",
+    "bottom_middle": "bm",
+    "bottom_right": "br",
+    "top_left": "tl",
+    "top_middle": "tm",
+    "top_right": "tr",
+}
+DEFAULT_WELL_SCAN_ORDER: tuple[str, ...] = (
+    "bottom_left",
+    "bottom_middle",
+    "bottom_right",
+    "top_right",
+    "top_middle",
+    "top_left",
+)
+# Fixed column-snake orientation per well (x_dir, first_col_start_end)
+# Bottom row sweeps left->right; top row sweeps right->left to minimize inter-well travel.
+DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
+    "bottom_left": ("right", "bottom"),
+    "bottom_middle": ("right", "bottom"),
+    "bottom_right": ("right", "top"),
+    "top_right": ("left", "bottom"),
+    "top_middle": ("left", "bottom"),
+    "top_left": ("left", "bottom"),
+}
 _navigator_instance: "StageNavigator | None" = None
 _navigator_lock = threading.Lock()
 
@@ -68,8 +94,8 @@ class StageNavigator:
             "position_uncertain": False,
             "current_position": {"x": 0, "y": 0, "z": 0},
             "soft_limits": {
-                "min_x": -1800, 
-                "max_x": 9400,
+                "min_x": -600,
+                "max_x": 9300,
                 "min_y": -1200,
                 "max_y": 6500,
             },
@@ -82,9 +108,9 @@ class StageNavigator:
                 "top_right": [8100, 4250],
             },
             "geometry": {
-                "well_radius_steps": 1500,
-                "step_x": 500,
-                "step_y": 500,
+                "well_radius_steps": 1700,
+                "step_x": 300,
+                "step_y": 300,
                 "move_settle_sec": 0.5,
             },
         }
@@ -477,3 +503,69 @@ class StageNavigator:
                 })
 
         return tiles
+
+    @staticmethod
+    def _order_column_snake(
+        tiles: list[dict[str, int]],
+        *,
+        x_dir: str = "right",
+        start_end: str = "bottom",
+    ) -> list[dict[str, int]]:
+        """Order a well's tiles column-by-column in a boustrophedon snake."""
+        by_x: dict[int, list[dict[str, int]]] = {}
+        for tile in tiles:
+            by_x.setdefault(tile["x"], []).append(tile)
+
+        xs = sorted(by_x.keys(), reverse=(x_dir == "left"))
+        ordered: list[dict[str, int]] = []
+        for col_idx, x in enumerate(xs):
+            col = sorted(by_x[x], key=lambda t: t["y"])
+            if (col_idx % 2 == 1) ^ (start_end == "top"):
+                col.reverse()
+            ordered.extend(col)
+        return ordered
+
+    def plan_multi_well_circular_scan(
+        self,
+        wells: list[str] | tuple[str, ...] | None = None,
+        radius: int | None = None,
+        step_x: int | None = None,
+        step_y: int | None = None,
+    ) -> dict:
+        """
+        Build a fixed, deterministic multi-well circular scan plan across `wells`
+        (defaulting to `DEFAULT_WELL_SCAN_ORDER`: bl -> bm -> br -> tr -> tm -> tl)
+        using column-by-column snakes (L->R on bottom row, R->L on top row) to
+        minimize inter-well travel. Every run produces the exact same trajectory.
+        """
+        target_wells = list(wells) if wells is not None else list(DEFAULT_WELL_SCAN_ORDER)
+
+        planned_wells: list[dict] = []
+        total_tiles = 0
+        for well_name in target_wells:
+            if well_name not in self.bookmarks:
+                raise KeyError(f"Unknown bookmark '{well_name}'")
+            cx, cy = self.bookmarks[well_name]
+            tiles = self.generate_circular_grid(
+                center_x=cx,
+                center_y=cy,
+                radius=radius,
+                step_x=step_x,
+                step_y=step_y,
+            )
+            if not tiles:
+                continue
+            x_dir, start_end = DEFAULT_WELL_SNAKE_CONFIG.get(well_name, ("right", "bottom"))
+            tiles = self._order_column_snake(tiles, x_dir=x_dir, start_end=start_end)
+            total_tiles += len(tiles)
+            planned_wells.append({
+                "well": well_name,
+                "short_id": WELL_SHORT_IDS.get(well_name, well_name),
+                "center": (int(cx), int(cy)),
+                "tiles": tiles,
+            })
+
+        return {
+            "wells": planned_wells,
+            "total_tiles": total_tiles,
+        }

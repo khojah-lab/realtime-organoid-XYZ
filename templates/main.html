@@ -20,9 +20,9 @@
 <div id="position-modal-overlay">
     <div id="position-modal">
         <div class="modal-icon">🔬</div>
-        <h3>Start six-chamber scan?</h3>
+        <h3>Start 6-well scan?</h3>
         <p>
-            The stage will move to the bottom-right bookmark before the first photo, then visit the other five wells.
+            The stage will scan all 6 wells and return to (0, 0).
         </p>
         <button class="modal-btn-yes" id="modal-yes">✔ Yes, start scan</button>
         <button class="modal-btn-no"  id="modal-no">✘ No, cancel</button>
@@ -102,7 +102,7 @@
                     Z: <span id="nav-pos-z">+0</span>
                 </div>
                 <div class="stage-pos-limits">
-                    Navigation limits: X [<span id="nav-lim-x">-1800, 9400</span>] · Y [<span id="nav-lim-y">-1200, 6500</span>]
+                    Navigation limits: X [<span id="nav-lim-x">-600, 9300</span>] · Y [<span id="nav-lim-y">-1200, 6500</span>]
                 </div>
                 <div class="nav-step-row">
                     <label class="nav-step-label" for="nav-tap-steps">Motor steps</label>
@@ -199,41 +199,14 @@
             </div>
         </div>
 
-        <!-- ── CIRCULAR WELL SCAN & LANDMARK VERIFICATION ── -->
+        <!-- ── 6-WELL SCAN & LANDMARK VERIFICATION ── -->
         <div class="scan-box" id="scan_box">
             <h3 class="scan-section-title">Run a scan once</h3>
-            <fieldset class="circular-settings">
-                <legend>Circular Scan Well only</legend>
-                <div class="scan-config-row">
-                <label>Target well
-                    <select id="scan-well-select">
-                        <option value="bottom_middle" selected>bottom_middle</option>
-                        <option value="bottom_left">bottom_left</option>
-                        <option value="bottom_right">bottom_right</option>
-                        <option value="top_left">top_left</option>
-                        <option value="top_middle">top_middle</option>
-                        <option value="top_right">top_right</option>
-                    </select>
-                </label>
-                <label>Radius (R)
-                    <input type="number" id="scan-geom-r" value="1500">
-                </label>
-                <label>Column spacing (ΔX)
-                    <input type="number" id="scan-geom-sx" value="500">
-                </label>
-                <label>Row spacing (ΔY)
-                    <input type="number" id="scan-geom-sy" value="500">
-                </label>
-                </div>
-                <small>Distances are in motor steps. Smaller spacing takes more photos within the circle.</small>
-            </fieldset>
             <div>Last manual scan: <span id="scan_last">Loading…</span></div>
             <div role="status"><strong id="scan-mode-status"></strong><span id="scan_progress"></span></div>
-            <p class="scan-mode-hint" id="scan-mode-hint">Circular Scan Well takes multiple photos in one well. Single Shot takes one photo per well across all six.</p>
-            <div class="scan-actions-row" role="group" aria-describedby="scan-mode-hint" aria-label="Run one scan">
-                <button class="scannowbutton" id="btn-scan-circular" type="button">▶ Circular Scan Well</button>
-                <button class="scannowbutton secondary-scan-btn" id="scannowbtn" type="button">6-Chamber Single Shot</button>
-                <button id="btn-stop-scan" type="button" hidden>Stop manual scan</button>
+            <div class="scan-actions-row" role="group" aria-label="Run one scan">
+                <button class="scannowbutton" id="scannowbtn" type="button">▶ 6-Well Scan</button>
+                <button class="stop-scan-btn" id="btn-stop-scan" type="button" disabled>■ Stop Scan</button>
             </div>
 
             <section class="scan-schedule" aria-labelledby="schedule-title">
@@ -242,17 +215,10 @@
                 <form id="scan-schedule-form">
                     <fieldset disabled>
                         <div class="scan-schedule-fields">
-                            <label>Scan mode
-                                <select name="mode">
-                                    <option value="six_chamber">6-Chamber Single Shot</option>
-                                    <option value="circular">Circular Scan Well</option>
-                                </select>
-                            </label>
                             <label>Interval (minutes)
                                 <input required type="number" name="interval" min="1" max="1440" step="1">
                             </label>
                         </div>
-                        <small id="schedule-well-note" hidden>Uses the well, R, ΔX and ΔY selected above when you confirm.</small>
                         <div class="schedule-options">
                             <button id="schedule-start" type="submit">Start automatic scans</button>
                             <details id="schedule-advanced">
