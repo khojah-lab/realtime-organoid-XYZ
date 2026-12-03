@@ -12,8 +12,11 @@ Flask blueprint for the Longitudinal Organoid Image Explorer:
 
 from __future__ import annotations
 
+import os
 import re
-from flask import Blueprint, abort, jsonify, make_response, render_template, request, send_file
+import tempfile
+import zipfile
+from flask import Blueprint, abort, after_this_request, jsonify, make_response, render_template, request, send_file
 
 from services.explorer_index import PLATE_LAYOUT_WELLS, get_explorer_index
 
@@ -107,3 +110,87 @@ def explorer_full_tile(scan_id: str, well: str, x: str, y: str):
     idx = get_explorer_index()
     path = idx.resolve_tile_path(scan_id, well, xi, yi)
     return _send_cached_image(path)
+
+
+@explorer_bp.route("/api/explorer/download")
+def explorer_download():
+    """
+    Download raw tiles or stitched mosaics for a date/time window.
+    Query params:
+      scope  = plate | well | coord
+      format = tiles | stitched   (default: tiles)
+      well   = bottom_left | ...  (required for well/coord)
+      x, y   = int                (required for coord)
+      from   = YYYY-MM-DD[THH:MM] (optional)
+      to     = YYYY-MM-DD[THH:MM] (optional)
+    """
+    scope = (request.args.get("scope") or "plate").strip().lower()
+    fmt = (request.args.get("format") or "tiles").strip().lower()
+    if scope not in ("plate", "well", "coord"):
+        return jsonify({"error": "Invalid scope"}), 400
+    if fmt not in ("tiles", "stitched"):
+        return jsonify({"error": "Invalid format"}), 400
+    if fmt == "stitched" and scope == "coord":
+        return jsonify({"error": "Stitched export is only supported for plate or well scope"}), 400
+
+    well = None
+    xi = yi = None
+    if scope in ("well", "coord"):
+        well = (request.args.get("well") or "").strip()
+        if well not in PLATE_LAYOUT_WELLS:
+            return jsonify({"error": "Invalid well"}), 400
+    if scope == "coord":
+        try:
+            xi = int(request.args.get("x", ""))
+            yi = int(request.args.get("y", ""))
+        except ValueError:
+            return jsonify({"error": "Coordinates x and y must be integers"}), 400
+
+    dt_from = request.args.get("from", "").strip() or None
+    dt_to = request.args.get("to", "").strip() or None
+
+    idx = get_explorer_index()
+    files = idx.collect_download_files(
+        scope=scope,
+        fmt=fmt,
+        well=well,
+        x=xi,
+        y=yi,
+        dt_from=dt_from,
+        dt_to=dt_to,
+    )
+    if not files:
+        return jsonify({"error": "No matching images in the selected time range."}), 404
+
+    if len(files) == 1:
+        disk_path, arc_name = files[0]
+        return send_file(
+            disk_path,
+            mimetype="image/jpeg",
+            as_attachment=True,
+            download_name=os.path.basename(arc_name),
+        )
+
+    fd, tmp_zip = tempfile.mkstemp(prefix="explorer_", suffix=".zip")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+            for disk_path, arc_name in files:
+                zf.write(disk_path, arcname=arc_name)
+    except Exception:
+        if os.path.exists(tmp_zip):
+            os.remove(tmp_zip)
+        raise
+
+    @after_this_request
+    def _cleanup_zip(response):
+        try:
+            if os.path.exists(tmp_zip):
+                os.remove(tmp_zip)
+        except OSError:
+            pass
+        return response
+
+    tag = scope if scope == "plate" else (well if scope == "well" else f"{well}_{xi}_{yi}")
+    dl_name = f"explorer_{tag}_{fmt}.zip"
+    return send_file(tmp_zip, mimetype="application/zip", as_attachment=True, download_name=dl_name)

@@ -124,6 +124,53 @@ class ExplorerTests(unittest.TestCase):
             self.assertEqual(r_reb.status_code, 200)
             self.assertEqual(r_reb.get_json()["status"], "ok")
 
+            # Download raw tiles across all 6 wells (4 tiles -> ZIP)
+            import io, zipfile
+            r_dl_plate = client.get("/api/explorer/download?scope=plate&format=tiles")
+            self.assertEqual(r_dl_plate.status_code, 200)
+            self.assertEqual(r_dl_plate.mimetype, "application/zip")
+            with zipfile.ZipFile(io.BytesIO(r_dl_plate.data)) as zf:
+                self.assertEqual(len(zf.namelist()), 4)
+
+            # Download 1-well raw tiles filtered to hour 10:00 only (1 tile -> direct JPEG)
+            r_dl_well_1h = client.get(
+                "/api/explorer/download?scope=well&well=top_middle&format=tiles"
+                "&from=2026-12-01T10:00&to=2026-12-01T10:30"
+            )
+            self.assertEqual(r_dl_well_1h.status_code, 200)
+            self.assertEqual(r_dl_well_1h.mimetype, "image/jpeg")
+
+            # Download 1-coord raw tiles across both hours (2 tiles -> ZIP)
+            r_dl_coord = client.get(
+                "/api/explorer/download?scope=coord&well=bottom_left&x=-300&y=-1200&format=tiles"
+            )
+            self.assertEqual(r_dl_coord.status_code, 200)
+            with zipfile.ZipFile(io.BytesIO(r_dl_coord.data)) as zf:
+                self.assertEqual(len(zf.namelist()), 2)
+
+            # Export stitched mosaics for plate (2 scans -> ZIP) and well filtered to 1 scan (JPEG)
+            r_stitch_plate = client.get("/api/explorer/download?scope=plate&format=stitched")
+            self.assertEqual(r_stitch_plate.status_code, 200)
+            with zipfile.ZipFile(io.BytesIO(r_stitch_plate.data)) as zf:
+                self.assertEqual(len(zf.namelist()), 2)
+
+            r_stitch_well = client.get(
+                "/api/explorer/download?scope=well&well=top_middle&format=stitched"
+                "&from=2026-12-01T11:00&to=2026-12-01T11:30"
+            )
+            self.assertEqual(r_stitch_well.status_code, 200)
+            self.assertEqual(r_stitch_well.mimetype, "image/jpeg")
+
+            # Empty range -> 404, stitched+coord -> 400
+            self.assertEqual(
+                client.get("/api/explorer/download?scope=plate&from=2099-01-01T00:00").status_code,
+                404,
+            )
+            self.assertEqual(
+                client.get("/api/explorer/download?scope=coord&well=top_middle&x=4000&y=4000&format=stitched").status_code,
+                400,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
