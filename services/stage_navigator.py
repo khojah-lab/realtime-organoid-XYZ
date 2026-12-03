@@ -250,7 +250,7 @@ class StageNavigator:
             raise ValueError("Set the current focus height first.")
         self._step_axis("z", self.state["focus_z"] - self.pos["z"])
 
-    def autofocus(self, capture_frame):
+    def autofocus(self, capture_frame, *, cancel=None):
         """Measure Laplacian variance at the calibration sweep's Z offsets."""
         import cv2
 
@@ -260,7 +260,9 @@ class StageNavigator:
         scores = {}
         for offset in range(-150, 151, 25):
             height = start + offset
-            self._step_axis("z", height - self.pos["z"])
+            self._step_axis("z", height - self.pos["z"], cancel)
+            if cancel is not None and cancel.is_set():
+                return
             time.sleep(max(0.1, self.geometry["move_settle_sec"]))
             try:
                 frame = capture_frame(require_new=True)
@@ -269,14 +271,16 @@ class StageNavigator:
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 scores[height] = float(cv2.Laplacian(gray, cv2.CV_64F).var())
             except Exception:
-                self._step_axis("z", start - self.pos["z"])
+                self._step_axis("z", start - self.pos["z"], cancel)
                 raise
 
         if max(scores.values()) == min(scores.values()):
-            self._step_axis("z", start - self.pos["z"])
+            self._step_axis("z", start - self.pos["z"], cancel)
             raise ValueError("Sharpness was identical at every height. Check illumination and sample detail.")
         best = max(scores, key=lambda height: (scores[height], -abs(height - start)))
-        self._step_axis("z", best - self.pos["z"])
+        self._step_axis("z", best - self.pos["z"], cancel)
+        if cancel is not None and cancel.is_set():
+            return
         with self._lock:
             self.state.update(focus_saved=True, focus_z=best, focus_score=scores[best])
             self.save_state()
