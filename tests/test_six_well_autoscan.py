@@ -110,6 +110,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
             created_folders: list[tuple[str, str]] = []
             uploaded: list[tuple[str, str]] = []
+            folder_meta: dict[str, dict] = {}
 
             class _FakeFiles:
                 def create(self, body=None, fields=None, supportsAllDrives=True):
@@ -117,7 +118,18 @@ class SixWellAutoscanTests(unittest.TestCase):
                     name = body["name"]
                     created_folders.append((parent, name))
                     fid = f"fid_{len(created_folders)}"
-                    return mock.Mock(execute=lambda: {"id": fid})
+                    folder_meta[fid] = {
+                        "id": fid,
+                        "name": name,
+                        "mimeType": drive_backup.FOLDER_MIME,
+                        "trashed": False,
+                        "parents": [parent],
+                        "owners": [{"emailAddress": drive_backup.DRIVE_EXPECTED_EMAIL}],
+                    }
+                    return mock.Mock(execute=lambda num_retries=3: {"id": fid})
+
+                def get(self, fileId=None, fields=None, supportsAllDrives=True):
+                    return mock.Mock(execute=lambda num_retries=3: dict(folder_meta[fileId]))
 
             fake_client = mock.Mock(files=lambda: _FakeFiles())
 
@@ -176,6 +188,89 @@ class SixWellAutoscanTests(unittest.TestCase):
                         (sample3.name, "fid_3"),
                     ],
                 )
+
+    def test_drive_upload_evicts_cached_folder_moved_into_archive(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            db_path = tmp / "storage_state.sqlite3"
+            sample1 = tmp / "bl_0_0_20261201_010000.jpg"
+            sample2 = tmp / "bl_400_-200_20261201_020000.jpg"
+            sample3 = tmp / "bl_800_-200_20261201_030000.jpg"
+            sample1.write_bytes(b"img-1")
+            sample2.write_bytes(b"img-2")
+            sample3.write_bytes(b"img-3")
+
+            created_folders: list[tuple[str, str]] = []
+            uploaded: list[tuple[str, str]] = []
+            folder_meta: dict[str, dict] = {}
+
+            class _FakeFiles:
+                def create(self, body=None, fields=None, supportsAllDrives=True):
+                    parent = body["parents"][0]
+                    name = body["name"]
+                    created_folders.append((parent, name))
+                    fid = f"fid_{len(created_folders)}"
+                    folder_meta[fid] = {
+                        "id": fid,
+                        "name": name,
+                        "mimeType": drive_backup.FOLDER_MIME,
+                        "trashed": False,
+                        "parents": [parent],
+                        "owners": [{"emailAddress": drive_backup.DRIVE_EXPECTED_EMAIL}],
+                    }
+                    return mock.Mock(execute=lambda num_retries=3: {"id": fid})
+
+                def get(self, fileId=None, fields=None, supportsAllDrives=True):
+                    return mock.Mock(execute=lambda num_retries=3: dict(folder_meta[fileId]))
+
+            fake_client = mock.Mock(files=lambda: _FakeFiles())
+
+            with (
+                mock.patch.object(storage_manager, "DB", db_path),
+                mock.patch.object(drive_backup, "DRIVE_FOLDER_ID", "root_drive_id"),
+                mock.patch.object(drive_backup, "validate_destination"),
+                mock.patch.object(drive_backup, "list_files", return_value=[]),
+                mock.patch.object(drive_backup, "get_client", return_value=fake_client),
+                mock.patch.object(
+                    drive_backup,
+                    "upload_one",
+                    side_effect=lambda path, folder_id, digest: uploaded.append((path.name, folder_id)) or f"file_{len(uploaded)}",
+                ),
+            ):
+                # First upload creates root/2026-12-01 (fid_1) and fid_1/bottom_left (fid_2).
+                storage_manager.drive_upload(
+                    sample1,
+                    {"name": sample1.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(uploaded[-1], (sample1.name, "fid_2"))
+
+                # Simulate user moving 2026-12-01 into an archive folder on Drive.
+                folder_meta["fid_1"]["parents"] = ["archive_folder_id"]
+
+                # Next upload must NOT reuse fid_1/fid_2 inside archive; it must create fresh folders under root.
+                storage_manager.drive_upload(
+                    sample2,
+                    {"name": sample2.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(
+                    created_folders,
+                    [
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_1", "bottom_left"),
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_3", "bottom_left"),
+                    ],
+                )
+                self.assertEqual(uploaded[-1], (sample2.name, "fid_4"))
+
+                # Simulate user trashing the well folder fid_4 -> must re-create under fid_3.
+                folder_meta["fid_4"]["trashed"] = True
+                storage_manager.drive_upload(
+                    sample3,
+                    {"name": sample3.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(created_folders[-1], ("fid_3", "bottom_left"))
+                self.assertEqual(uploaded[-1], (sample3.name, "fid_5"))
 
     def test_end_to_end_six_well_scan_registers_captures_in_storage_manager(self):
         with tempfile.TemporaryDirectory() as d:

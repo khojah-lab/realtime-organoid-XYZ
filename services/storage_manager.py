@@ -161,6 +161,22 @@ class _DriveFolderCache:
                 (self.root, parent_id, name, folder_id),
             )
 
+    def delete(self, parent_id: str, name: str) -> None:
+        with connect() as db:
+            row = db.execute(
+                'SELECT folder_id FROM drive_folders WHERE root=? AND parent=? AND name=?',
+                (self.root, parent_id, name),
+            ).fetchone()
+            db.execute(
+                'DELETE FROM drive_folders WHERE root=? AND parent=? AND name=?',
+                (self.root, parent_id, name),
+            )
+            if row:
+                db.execute(
+                    'DELETE FROM drive_folders WHERE root=? AND parent=?',
+                    (self.root, row[0]),
+                )
+
     def clear(self) -> None:
         with connect() as db:
             db.execute('DELETE FROM drive_folders WHERE root=?', (self.root,))

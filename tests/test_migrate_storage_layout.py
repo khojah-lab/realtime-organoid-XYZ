@@ -80,6 +80,9 @@ class _FakeDriveStore:
         store = self
 
         class _Files:
+            def get(self, fileId=None, fields=None, supportsAllDrives=True):
+                return mock.Mock(execute=lambda num_retries=3: dict(store.nodes[fileId]))
+
             def create(self, body=None, fields=None, supportsAllDrives=True):
                 fid = store.add_folder(body["parents"][0], body["name"])
                 return mock.Mock(execute=lambda num_retries=3: {"id": fid})

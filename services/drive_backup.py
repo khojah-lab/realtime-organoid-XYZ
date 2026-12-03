@@ -101,6 +101,33 @@ def list_files(query):
             break
 
 
+def _reject_archive_folder(api, root):
+    """Fail closed if the configured Drive root is named 'archive' or nested inside one."""
+    if (root.get("name") or "").strip().lower() == "archive":
+        raise RuntimeError("Drive destination points to an 'archive' folder; update XYZ_DRIVE_FOLDER_ID.")
+    seen = {root.get("id")}
+    parents = list(root.get("parents") or [])
+    for _ in range(5):
+        if not parents:
+            return
+        next_parents = []
+        for pid in parents:
+            if not pid or pid in seen:
+                continue
+            seen.add(pid)
+            parent = api.files().get(
+                fileId=pid,
+                fields="id,name,parents",
+                supportsAllDrives=True,
+            ).execute(num_retries=3)
+            if (parent.get("name") or "").strip().lower() == "archive":
+                raise RuntimeError(
+                    "Drive destination is inside an 'archive' folder; move it out or update XYZ_DRIVE_FOLDER_ID."
+                )
+            next_parents.extend(parent.get("parents") or [])
+        parents = next_parents
+
+
 def validate_destination():
     """Fail closed if the OAuth account or root is not the lab's My Drive."""
     if not DRIVE_FOLDER_ID or not DRIVE_EXPECTED_EMAIL:
@@ -111,13 +138,14 @@ def validate_destination():
         raise RuntimeError("Drive OAuth account does not match the expected lab account.")
     root = api.files().get(
         fileId=DRIVE_FOLDER_ID,
-        fields="id,mimeType,trashed,owners(emailAddress),capabilities(canAddChildren)",
+        fields="id,name,mimeType,trashed,parents,owners(emailAddress),capabilities(canAddChildren)",
         supportsAllDrives=True,
     ).execute(num_retries=3)
     if (root.get("mimeType") != FOLDER_MIME or root.get("trashed")
             or not root.get("capabilities", {}).get("canAddChildren")):
         raise RuntimeError("Drive destination is not an available writable folder.")
     require_lab_owner(root)
+    _reject_archive_folder(api, root)
 
 
 def require_lab_owner(item):
@@ -144,15 +172,52 @@ def capture_time(name):
     return LA_TZ.localize(taken, is_dst=None)
 
 
+def _is_valid_cached_folder(folder_id, parent_id, name):
+    """Verify a cached Drive folder still resides under `parent_id` with `name` and is not trashed."""
+    try:
+        item = get_client().files().get(
+            fileId=folder_id,
+            fields="id,name,mimeType,trashed,parents,owners(emailAddress)",
+            supportsAllDrives=True,
+        ).execute(num_retries=3)
+    except Exception as exc:
+        if "404" in str(exc) or "notFound" in str(exc):
+            return False
+        raise
+    if (
+        item.get("mimeType") != FOLDER_MIME
+        or item.get("trashed")
+        or item.get("name") != name
+        or parent_id not in (item.get("parents") or [])
+    ):
+        return False
+    try:
+        require_lab_owner(item)
+    except RuntimeError:
+        return False
+    return True
+
+
 def ensure_folder(parent_id, name, cache=None):
     """
     Find or create a single child folder `name` under `parent_id`, using optional
     `cache` (object with `.get(parent_id, name)` and `.put(parent_id, name, folder_id)`).
+    Cached folder IDs are verified against Drive so folders moved (e.g. into archive),
+    renamed, or trashed are never silently reused.
     """
     if cache is not None:
         cached = cache.get(parent_id, name)
         if cached:
-            return cached
+            if _is_valid_cached_folder(cached, parent_id, name):
+                return cached
+            log.warning(
+                "Cached Drive folder %s for '%s' under %s is stale (moved, renamed, or trashed); re-resolving.",
+                cached, name, parent_id,
+            )
+            if hasattr(cache, "delete"):
+                cache.delete(parent_id, name)
+            elif hasattr(cache, "clear"):
+                cache.clear()
     matches = list(list_files(
         f"'{quote(parent_id)}' in parents and mimeType = '{FOLDER_MIME}' and name = '{quote(name)}'"
     ))
