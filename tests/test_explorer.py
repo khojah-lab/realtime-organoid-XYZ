@@ -161,6 +161,14 @@ class ExplorerTests(unittest.TestCase):
             self.assertEqual(r_stitch_well.status_code, 200)
             self.assertEqual(r_stitch_well.mimetype, "image/jpeg")
 
+            # Shifted-center fallback: requesting (4050, 4250) finds (4000, 4000) within 1 tile step
+            r_dl_shifted = client.get(
+                "/api/explorer/download?scope=coord&well=top_middle&x=4050&y=4250&format=tiles"
+            )
+            self.assertEqual(r_dl_shifted.status_code, 200)
+            with zipfile.ZipFile(io.BytesIO(r_dl_shifted.data)) as zf:
+                self.assertEqual(len(zf.namelist()), 2)
+
             # Empty range -> 404, stitched+coord -> 400
             self.assertEqual(
                 client.get("/api/explorer/download?scope=plate&from=2099-01-01T00:00").status_code,

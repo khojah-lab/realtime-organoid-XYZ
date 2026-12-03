@@ -573,7 +573,28 @@ class ExplorerIndex:
                             if p.exists():
                                 items.append((p, f"{scan_id}/{p.name}"))
                     elif scope == "coord" and well is not None and x is not None and y is not None:
-                        p = scan_wells.get(well, {}).get(f"{int(x)},{int(y)}")
+                        well_tiles = scan_wells.get(well, {})
+                        p = well_tiles.get(f"{int(x)},{int(y)}")
+                        if p is None and well_tiles:
+                            # Fallback to nearest tile within 1 tile step (handles shifted well centers on older scans)
+                            geom = manifest.get("geometry") or {}
+                            max_dx = int(geom.get("step_x", 300))
+                            max_dy = int(geom.get("step_y", 300))
+                            best_p = None
+                            best_d2 = float("inf")
+                            for ckey, cand in well_tiles.items():
+                                try:
+                                    cx_s, cy_s = ckey.split(",", 1)
+                                    dx = abs(int(cx_s) - int(x))
+                                    dy = abs(int(cy_s) - int(y))
+                                except ValueError:
+                                    continue
+                                if dx <= max_dx and dy <= max_dy:
+                                    d2 = dx * dx + dy * dy
+                                    if d2 < best_d2:
+                                        best_d2 = d2
+                                        best_p = cand
+                            p = best_p
                         if p and p.exists():
                             items.append((p, p.name))
 

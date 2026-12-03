@@ -96,17 +96,51 @@
         render();
     }
 
+    function resolveAvailableCoord(scan, wellKey, targetX, targetY) {
+        if (!scan || !scan.available) return null;
+        var avail = scan.available[wellKey] || [];
+        if (!avail.length) return null;
+
+        var exactKey = targetX + "," + targetY;
+        if (avail.indexOf(exactKey) !== -1) {
+            return { x: targetX, y: targetY, exact: true };
+        }
+
+        // Fall back to nearest available tile within 1 tile step (handles shifted well centers on older scans)
+        var geom = state.manifest && state.manifest.geometry;
+        var maxDx = (geom && geom.step_x) || 300;
+        var maxDy = (geom && geom.step_y) || 300;
+        var best = null;
+        var bestDist = Infinity;
+
+        for (var i = 0; i < avail.length; i++) {
+            var parts = avail[i].split(",");
+            var ax = parseInt(parts[0], 10);
+            var ay = parseInt(parts[1], 10);
+            var dx = Math.abs(ax - targetX);
+            var dy = Math.abs(ay - targetY);
+            if (dx <= maxDx && dy <= maxDy) {
+                var d2 = dx * dx + dy * dy;
+                if (d2 < bestDist) {
+                    bestDist = d2;
+                    best = { x: ax, y: ay, exact: false };
+                }
+            }
+        }
+        return best;
+    }
+
     function countTilesForDownload() {
         var total = 0;
-        var coordKey = state.coord.x + "," + state.coord.y;
         state.scans.forEach(function (scan) {
             if (state.mode === "plate") {
                 total += Number(scan.tile_count || 0);
             } else if (state.mode === "well") {
                 total += Number((scan.well_counts && scan.well_counts[state.well]) || 0);
             } else {
-                var avail = (scan.available && scan.available[state.well]) || [];
-                if (avail.indexOf(coordKey) !== -1) total += 1;
+                if (resolveAvailableCoord(scan, state.well, state.coord.x, state.coord.y)) {
+                    total += 1;
+                }
             }
         });
         return total;
@@ -268,19 +302,23 @@
     function renderCoordView(scan) {
         var short = wellShort(state.well);
         var title = el("exp-coord-title");
-        if (title) title.textContent = short + " · (" + state.coord.x + ", " + state.coord.y + ")";
-
         var img = el("exp-coord-img");
         var missing = el("exp-coord-missing");
-        var coordKey = state.coord.x + "," + state.coord.y;
-        var avail = (scan.available && scan.available[state.well]) || [];
-        var hasTile = avail.indexOf(coordKey) !== -1;
+        var resolved = resolveAvailableCoord(scan, state.well, state.coord.x, state.coord.y);
+
+        if (title) {
+            var label = short + " · (" + state.coord.x + ", " + state.coord.y + ")";
+            if (resolved && !resolved.exact) {
+                label += "  [matched: " + resolved.x + ", " + resolved.y + "]";
+            }
+            title.textContent = label;
+        }
 
         if (img && missing) {
-            if (hasTile) {
+            if (resolved) {
                 missing.hidden = true;
                 img.src = "/api/explorer/tile/" + encodeURIComponent(scan.scan_id) + "/" +
-                    encodeURIComponent(state.well) + "/" + state.coord.x + "/" + state.coord.y;
+                    encodeURIComponent(state.well) + "/" + resolved.x + "/" + resolved.y;
             } else {
                 img.removeAttribute("src");
                 missing.hidden = false;
@@ -461,8 +499,10 @@
                 var rect = wellStage.getBoundingClientRect();
                 var c = Math.floor(((e.clientX - rect.left) / rect.width) * cols);
                 var r = Math.floor(((e.clientY - rect.top) / rect.height) * rows);
+                var curScan = state.scans[state.idx];
                 var hit = getCellsByGrid(state.well).find(function (cell) {
-                    return cell.gr === r && cell.gc === c && cell.status === "captured";
+                    if (cell.gr !== r || cell.gc !== c) return false;
+                    return cell.status === "captured" || !!(curScan && resolveAvailableCoord(curScan, state.well, cell.x, cell.y));
                 });
                 if (hit) {
                     if (wellHi) {
@@ -491,8 +531,10 @@
                 var rect = wellStage.getBoundingClientRect();
                 var c = Math.floor(((e.clientX - rect.left) / rect.width) * cols);
                 var r = Math.floor(((e.clientY - rect.top) / rect.height) * rows);
+                var curScan = state.scans[state.idx];
                 var hit = getCellsByGrid(state.well).find(function (cell) {
-                    return cell.gr === r && cell.gc === c && cell.status === "captured";
+                    if (cell.gr !== r || cell.gc !== c) return false;
+                    return cell.status === "captured" || !!(curScan && resolveAvailableCoord(curScan, state.well, cell.x, cell.y));
                 });
                 if (hit) {
                     state.coord = { x: hit.x, y: hit.y };
