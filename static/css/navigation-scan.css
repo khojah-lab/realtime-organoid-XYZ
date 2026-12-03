@@ -745,7 +745,7 @@
 }
 #focus-actions button:disabled { opacity: .55; cursor: default; }
 #z-origin-heading { margin-top: 12px; padding-top: 10px; border-top: 1px solid #ccd6e0; }
-#focus-actions button + button { margin-top: 4px; }
+#focus-hint { max-width: 16em; margin-top: 4px; font-size: 12px; line-height: 1.4; text-align: center; }
 #focus-actions p { margin: 8px 0; }
 #focus-status:not(:empty) { display: block; margin-top: 4px; font-family: sans-serif; font-size: 11px; color: #174b84; text-align: center; }
 

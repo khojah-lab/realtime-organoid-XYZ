@@ -82,9 +82,8 @@
                     <button class="led-button" id="led-btn" title="Toggle LED Light">💡</button>
                     <div class="controls-label">LED LIGHT</div>
                     <fieldset id="focus-actions" aria-label="Focus height" disabled>
-                        <button type="button" id="focus-auto">Autofocus</button>
-                        <button type="button" id="focus-save">Save current height</button>
-                        <button type="button" id="focus-recall" disabled>Return to saved height</button>
+                        <button type="button" id="focus-auto" aria-describedby="focus-hint">Autofocus</button>
+                        <small id="focus-hint">Adjust Z for rough focus, then click Autofocus.</small>
                         <span id="focus-status" role="status"></span>
                     </fieldset>
                     <button type="button" id="btn-manual-capture" class="manual-capture-btn">📷 Take Picture</button>
