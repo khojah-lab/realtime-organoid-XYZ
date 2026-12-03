@@ -18,6 +18,7 @@ window.addEventListener('load', function() {
 
     // Poll hardware & camera watchdog every 5s to detect stalled feeds and auto-reconnect
     setInterval(function() {
+        if (document.hidden) return;
         $.getJSON('/hardware_status', function(data) {
             updateHardwareBanner(data.disconnected);
             updateCameraWatchdog(data.camera);
@@ -40,6 +41,14 @@ window.addEventListener('load', function() {
             });
             if (activeBottomTab === "beads") window.BeadPlot();
             else window.closeBeadPlot();
+            if (activeBottomTab === "capture") {
+                if (window.ManualCaptureTab) window.ManualCaptureTab.onOpen();
+                if (window.ImageBrowserTab) window.ImageBrowserTab.onOpen();
+            }
+            if (window.StorageTab) {
+                if (activeBottomTab === "storage") window.StorageTab.onOpen();
+                else window.StorageTab.onClose();
+            }
             if (activeBottomTab === "explorer" && window.ExplorerTab) {
                 window.ExplorerTab.onOpen();
             }
@@ -48,6 +57,7 @@ window.addEventListener('load', function() {
 
     // Poll scan status every 30s in case socket misses an update
     setInterval(function() {
+        if (document.hidden) return;
         $.getJSON('/scan_status', renderScanStatus);
     }, 30000);
 });

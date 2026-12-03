@@ -41,12 +41,15 @@ class CameraRecoveryTests(unittest.TestCase):
         self.orig_time = cam_mod._latest_frame_time
         self.orig_frame = cam_mod._latest_frame
         self.orig_jpeg = cam_mod._latest_jpeg
+        self.orig_jpeg_seq = cam_mod._latest_jpeg_seq
+        self.orig_clients = cam_mod._active_stream_clients
         self.orig_failures = cam_mod._consecutive_failures
         self.orig_recoveries = cam_mod._recovery_count
         self.orig_thread_started = cam_mod._capture_thread_started
 
         cam_mod._consecutive_failures = 0
         cam_mod._recovery_count = 0
+        cam_mod._active_stream_clients = 0
 
     def tearDown(self):
         cam_mod.picam2 = self.orig_picam2
@@ -55,6 +58,8 @@ class CameraRecoveryTests(unittest.TestCase):
         cam_mod._latest_frame_time = self.orig_time
         cam_mod._latest_frame = self.orig_frame
         cam_mod._latest_jpeg = self.orig_jpeg
+        cam_mod._latest_jpeg_seq = self.orig_jpeg_seq
+        cam_mod._active_stream_clients = self.orig_clients
         cam_mod._consecutive_failures = self.orig_failures
         cam_mod._recovery_count = self.orig_recoveries
         cam_mod._capture_thread_started = self.orig_thread_started
@@ -115,13 +120,52 @@ class CameraRecoveryTests(unittest.TestCase):
 
     def test_mjpeg_generator_yields_on_new_frame_seq(self):
         with cam_mod._frame_cond:
+            cam_mod._latest_frame = None
             cam_mod._latest_jpeg = b"\xff\xd8\xff\xd9"
+            cam_mod._latest_frame_seq += 1
+            cam_mod._latest_jpeg_seq = cam_mod._latest_frame_seq
+
+        gen = cam_mod.generate_mjpeg_frames()
+        chunk = next(gen)
+        self.assertIn(b"--frame\r\nContent-Type: image/jpeg\r\n", chunk)
+        self.assertIn(b"Content-Length: 4\r\n\r\n", chunk)
+        self.assertEqual(cam_mod._active_stream_clients, 1)
+        gen.close()
+        self.assertEqual(cam_mod._active_stream_clients, 0)
+
+    def test_stream_downscales_on_demand_while_keeping_full_res_frame(self):
+        import cv2
+
+        full_frame = np.full((1024, 1024, 3), 90, dtype=np.uint8)
+        with cam_mod._frame_cond:
+            cam_mod._latest_frame = full_frame
+            cam_mod._latest_jpeg = None
+            cam_mod._latest_jpeg_seq = -1
             cam_mod._latest_frame_seq += 1
 
         gen = cam_mod.generate_mjpeg_frames()
         chunk = next(gen)
-        self.assertIn(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n", chunk)
         gen.close()
+
+        header, body = chunk.split(b"\r\n\r\n", 1)
+        jpeg_bytes = body[:-2]  # strip trailing CRLF
+        self.assertIn(f"Content-Length: {len(jpeg_bytes)}".encode("ascii"), header)
+        decoded = cv2.imdecode(np.frombuffer(jpeg_bytes, np.uint8), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(decoded)
+        self.assertEqual((decoded.shape[1], decoded.shape[0]), cam_mod.STREAM_SIZE)
+        self.assertEqual(cam_mod._latest_frame.shape, (1024, 1024, 3))
+
+    def test_video_route_sets_no_buffering_headers(self):
+        from flask import Flask
+        from routes.main_routes import main_bp
+
+        app = Flask(__name__)
+        app.register_blueprint(main_bp)
+        with patch("routes.main_routes.generate_mjpeg_frames", return_value=iter([b"--frame\r\n"])):
+            resp = app.test_client().get("/video")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("X-Accel-Buffering"), "no")
+            self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
 
 
 if __name__ == "__main__":

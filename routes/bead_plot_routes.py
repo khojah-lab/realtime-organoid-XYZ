@@ -2,15 +2,14 @@ from datetime import date
 
 from flask import Blueprint, jsonify, request
 
-from services.bead_plot import measure_well, planned_tiles, scan_groups
+from services.bead_plot import list_scan_dates, measure_well, planned_tiles, scan_groups, well_files
 
 bead_plot_bp = Blueprint("bead_plot", __name__)
 
 
 @bead_plot_bp.get("/api/bead-plot/dates")
 def dates():
-    days, _ = scan_groups()
-    return jsonify(days)
+    return jsonify(list_scan_dates())
 
 
 @bead_plot_bp.get("/api/bead-plot/day/<day>")
@@ -19,14 +18,15 @@ def day_data(day):
         selected = date.fromisoformat(day)
     except ValueError:
         return jsonify(error="Invalid date"), 400
-    _, groups = scan_groups(selected)
     scan = request.args.get("scan")
     well = request.args.get("well")
     if scan is None and well is None:
+        _, groups = scan_groups(selected)
         planned = planned_tiles(selected)
         return jsonify([dict(scan=sid, time=stamp, wells=list(wells), expected=planned.get(sid, {}))
                         for (sid, stamp), wells in groups.items()])
-    for (sid, _), wells in groups.items():
-        if sid == scan and well in wells:
-            return jsonify(measure_well(list(wells[well].values())))
+    if scan and well:
+        files = well_files(selected, scan, well)
+        if files is not None:
+            return jsonify(measure_well(files))
     return jsonify(error="Unknown scan or well"), 404

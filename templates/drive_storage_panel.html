@@ -79,6 +79,22 @@ el('save').onclick=async()=>{el('message').textContent='Checking account and des
 el('preview').onclick=async()=>{try{preview=await action({preview:el('retire').value});el('preview-text').textContent=preview.count+' photos · '+bytes(preview.bytes)+' originals affected\n'+preview.names.join('\n');el('confirm').disabled=!preview.count}catch(e){el('message').textContent=e.message}};
 el('retire').onchange=()=>{preview=null;el('confirm').disabled=true;el('preview-text').textContent=''};
 el('confirm').onclick=async()=>{if(!preview||!confirm('Cancel '+preview.provider+' backup requirement for these '+preview.count+' photos? Other verified backups are retained.'))return;try{await action({waive:{provider:preview.provider,token:preview.token}});el('preview-text').textContent='Historical requirements updated.';preview=null;el('confirm').disabled=true}catch(e){el('message').textContent=e.message}await refresh()};
-refresh();setInterval(refresh,15000);
+let pollTimer=null, panelOpen=false;
+function startPolling(){
+ if(pollTimer||!panelOpen||document.hidden)return;
+ refresh();
+ pollTimer=setInterval(()=>{if(panelOpen&&!document.hidden)refresh();},15000);
+}
+function stopPolling(){
+ if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)stopPolling();
+ else if(panelOpen)startPolling();
+});
+window.StorageTab={
+ onOpen(){panelOpen=true;startPolling();},
+ onClose(){panelOpen=false;stopPolling();}
+};
 })();
 </script>

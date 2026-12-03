@@ -176,4 +176,12 @@ $(document).on("keydown", function(event) {
     if (event.key === "ArrowRight") cbShowImage(captureBrowser.viewIndex + 1);
 });
 
-cbLoadDates(true);
+var _cbLoaded = false;
+window.ImageBrowserTab = {
+    onOpen: function() {
+        if (!_cbLoaded) {
+            _cbLoaded = true;
+            cbLoadDates(true);
+        }
+    }
+};

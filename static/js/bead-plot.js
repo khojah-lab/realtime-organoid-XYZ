@@ -5,7 +5,13 @@
     const palette = {tl:"#0878ad", tm:"#c95708", tr:"#00846a", bl:"#a44792", bm:"#897000", br:"#465571"};
     const labels = {tl:"Top left", tm:"Top middle", tr:"Top right", bl:"Bottom left", bm:"Bottom middle", br:"Bottom right"};
     const metrics = [["count","Bead count"], ["size","Mean bead diameter (px)"], ["seconds","Image analysis time (s)"]];
-    let rows = [], revision = 0;
+    let rows = [], revision = 0, activeController = null;
+    function resetController() {
+        if (activeController) {
+            activeController.abort();
+            activeController = null;
+        }
+    }
     const clock = new Intl.DateTimeFormat("en-GB", {hour:"2-digit", minute:"2-digit", timeZone:"America/Los_Angeles"});
     for (const [well, color] of Object.entries(palette)) {
         const label = document.createElement("span");
@@ -63,17 +69,20 @@
             }
         }
     }
-    async function json(url) {
-        const res=await fetch(url,{cache:"no-store"});
+    async function json(url, signal) {
+        const res=await fetch(url,{cache:"no-store", signal});
         if(!res.ok) throw Error("Could not load measurements ("+res.status+").");
         return res.json();
     }
     async function loadDay() {
+        resetController();
+        const controller = new AbortController();
+        activeController = controller;
         const id=++revision;
         const url="/api/bead-plot/day/"+encodeURIComponent(date.value);
         rows=[]; render(); status.textContent="Loading scans…";
         try {
-            const scans=await json(url);
+            const scans=await json(url, controller.signal);
             if(id!==revision) return;
             rows=scans.map(row=>({...row,data:{}}));
             let missing=0;
@@ -83,7 +92,7 @@
                 }
                 for(const well of row.wells) {
                     status.textContent="Analyzing "+row.time.slice(11,16)+" · "+labels[well]+"…";
-                    const result=await json(url+"?"+new URLSearchParams({scan:row.scan,well}));
+                    const result=await json(url+"?"+new URLSearchParams({scan:row.scan,well}), controller.signal);
                     if(id!==revision) return;
                     const expected = row.expected[well] || result.total;
                     if (result.analyzed < expected) {
@@ -95,22 +104,25 @@
                 }
             }
             status.textContent=rows.length+" scans"+(missing?" · "+missing+" tiles missing; affected points omitted.":"");
-        } catch(e) { if(id===revision) status.textContent=e.message; }
+        } catch(e) { if(id===revision && e.name !== "AbortError") status.textContent=e.message; }
     }
     date.addEventListener("change",loadDay);
     window.addEventListener("resize",()=>{if(charts.clientWidth) render();});
     window.BeadPlot = async function() {
+        resetController();
+        const controller = new AbortController();
+        activeController = controller;
         const id=++revision;
         status.textContent="Loading scan dates…";
         try {
-            const dates=await json("/api/bead-plot/dates");
+            const dates=await json("/api/bead-plot/dates", controller.signal);
             if(id!==revision) return;
             const last=date.value;
             date.replaceChildren(...dates.map(day=>new Option(day,day)));
             if(dates.includes(last)) date.value=last;
             if(dates.length) await loadDay();
             else { rows=[]; render(); status.textContent="No completed tile scans available."; }
-        } catch(e) { if(id===revision) status.textContent=e.message; }
+        } catch(e) { if(id===revision && e.name !== "AbortError") status.textContent=e.message; }
     };
-    window.closeBeadPlot=()=>{revision++;};
+    window.closeBeadPlot=()=>{revision++; resetController();};
 })();
