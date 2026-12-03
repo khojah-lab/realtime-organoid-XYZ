@@ -238,6 +238,13 @@ class StageNavigator:
             self.state["focus_saved"] = True
             self.save_state()
 
+    def save_current_focus(self):
+        with self._lock:
+            if self.state["position_uncertain"]:
+                raise ValueError("Confirm the stage position before saving a height.")
+            self.state.update(focus_saved=True, focus_z=self.pos["z"], focus_score=None)
+            self.save_state()
+
     def return_to_focus(self):
         if not self.state["focus_saved"]:
             raise ValueError("Set the current focus height first.")

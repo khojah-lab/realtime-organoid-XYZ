@@ -444,7 +444,7 @@ def update_zoom_focus():
 
 @motion_bp.route("/nav/focus/<action>", methods=["POST"])
 def stage_focus(action):
-    if action not in ("set", "return"):
+    if action not in ("set", "save", "return"):
         return jsonify(error="Unknown focus action."), 404
     if get_scan_status()["running"]:
         return jsonify(error="Wait until the scan finishes."), 409
@@ -455,6 +455,8 @@ def stage_focus(action):
         nav = get_navigator()
         if action == "set":
             nav.set_focus_zero()
+        elif action == "save":
+            nav.save_current_focus()
         else:
             nav.return_to_focus()
         return jsonify(nav.get_public_state())
