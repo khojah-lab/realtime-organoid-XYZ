@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/navigation-scan.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/image-browser.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/explorer-tab.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bead-plot.css') }}">
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.3/jquery.min.js"></script>
 <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
 <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
@@ -208,8 +209,10 @@
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="log">📜 Log</button>
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="explorer">🔬 Explorer</button>
+            <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="beads">📈 Time Plot</button>
         </div>
 
+        {% include 'bead_plot.html' %}
         <!-- TAB 1: PHOTO CAPTURE (Manual Gallery + Image Browser) -->
         <div class="bottom-tab-panel" data-panel="capture" hidden>
             <section id="manual-capture-box" aria-label="Manual Picture Capture">
@@ -435,6 +438,7 @@
 <script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/explorer-tab.js') }}"></script>
+<script src="{{ url_for('static', filename='js/bead-plot.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

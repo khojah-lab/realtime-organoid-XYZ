@@ -38,6 +38,8 @@ window.addEventListener('load', function() {
             document.querySelectorAll(".bottom-tab-panel").forEach(function(p) {
                 p.hidden = (p.dataset.panel !== activeBottomTab);
             });
+            if (activeBottomTab === "beads") window.BeadPlot();
+            else window.closeBeadPlot();
             if (activeBottomTab === "explorer" && window.ExplorerTab) {
                 window.ExplorerTab.onOpen();
             }
