@@ -6,10 +6,10 @@ Longitudinal Image Explorer indexing and 3-tier mosaic pyramid builder.
 Architecture:
   - Parses circular-scan captures named:
       <short_id>_<x>_<y>_<YYYYMMDD_HHMMSS>.jpg
-    (e.g. bl_-300_-1200_20261201_140005.jpg)
+    (e.g. bl_0_-1200_20261201_140005.jpg)
   - Maps every coordinate onto the exact 6-well 11x11 circular scan grid
     defined by StageNavigator (R=1700, ΔX=300, ΔY=300, soft limits),
-    explicitly tracking the 92 clipped tiles vs. 514 captured tiles.
+    explicitly tracking the 113 clipped tiles vs. 493 captured tiles.
   - Builds and caches:
       Tier 1: Plate mosaic (2x3 6-well overview per timepoint)
       Tier 2: Well mosaic / tile atlas (11x11 grid at 128px/tile = 1408x1408)
@@ -17,7 +17,7 @@ Architecture:
               zero-latency Multi-Select scrubbing via client-side atlas cropping.
       Tier 3: Full-res 1024x1024 raw JPEGs served lazily on demand.
   - Computes per-coordinate temporal activity scores so the UI can highlight
-    growing organoids across all 514 coordinates.
+    growing organoids across all 493 coordinates.
 """
 
 from __future__ import annotations

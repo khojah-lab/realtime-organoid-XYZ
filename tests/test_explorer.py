@@ -2,7 +2,7 @@
 tests/test_explorer.py
 ────────────────────────────────────────────────────────────────
 Tests for the Longitudinal Image Explorer indexing service,
-circular scan geometry (514 captured / 92 clipped), Tier 1 & Tier 2
+circular scan geometry (493 captured / 113 clipped), Tier 1 & Tier 2
 mosaic generation, activity scoring, and Flask API routes.
 """
 
@@ -33,16 +33,16 @@ def _write_tile(path: Path, color_bgr: tuple[int, int, int], circle_r: int = 0) 
 
 
 class ExplorerTests(unittest.TestCase):
-    def test_plate_geometry_matches_514_captured_and_92_clipped(self):
+    def test_plate_geometry_matches_493_captured_and_113_clipped(self):
         geom = build_plate_geometry()
         self.assertEqual(geom["grid_rows"], 11)
         self.assertEqual(geom["grid_cols"], 11)
-        self.assertEqual(geom["total_captured"], 514)
-        self.assertEqual(geom["total_clipped"], 92)
+        self.assertEqual(geom["total_captured"], 493)
+        self.assertEqual(geom["total_clipped"], 113)
         self.assertEqual(geom["wells"]["top_middle"]["captured_count"], 101)
         self.assertEqual(geom["wells"]["top_middle"]["clipped_count"], 0)
-        self.assertEqual(geom["wells"]["bottom_left"]["captured_count"], 63)
-        self.assertEqual(geom["wells"]["bottom_left"]["clipped_count"], 38)
+        self.assertEqual(geom["wells"]["bottom_left"]["captured_count"], 53)
+        self.assertEqual(geom["wells"]["bottom_left"]["clipped_count"], 48)
 
     def test_explorer_index_and_routes_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -55,9 +55,9 @@ class ExplorerTests(unittest.TestCase):
             t0 = datetime.datetime(2026, 12, 1, 10, 0, 0)
             t1 = datetime.datetime(2026, 12, 1, 11, 0, 0)
 
-            # Static tile in bottom_left at negative coordinate (-300, -1200)
-            _write_tile(img_dir / f"bl_-300_-1200_{t0:%Y%m%d_%H%M%S}.jpg", (200, 200, 200), circle_r=0)
-            _write_tile(img_dir / f"bl_-300_-1200_{t1:%Y%m%d_%H%M%S}.jpg", (200, 200, 200), circle_r=0)
+            # Static tile in bottom_left at negative coordinate (0, -1200)
+            _write_tile(img_dir / f"bl_0_-1200_{t0:%Y%m%d_%H%M%S}.jpg", (200, 200, 200), circle_r=0)
+            _write_tile(img_dir / f"bl_0_-1200_{t1:%Y%m%d_%H%M%S}.jpg", (200, 200, 200), circle_r=0)
 
             # Growing organoid tile in top_middle at (4000, 4000)
             _write_tile(img_dir / f"tm_4000_4000_{t0:%Y%m%d_%H%M%S}.jpg", (210, 210, 210), circle_r=8)
@@ -73,7 +73,7 @@ class ExplorerTests(unittest.TestCase):
 
             # Growing organoid coordinate must outrank the static coordinate
             tm_score = manifest["activity_scores"]["top_middle|4000,4000"]
-            bl_score = manifest["activity_scores"]["bottom_left|-300,-1200"]
+            bl_score = manifest["activity_scores"]["bottom_left|0,-1200"]
             self.assertGreater(tm_score, bl_score)
             self.assertEqual(manifest["top_active"][0]["well"], "top_middle")
 
@@ -111,7 +111,7 @@ class ExplorerTests(unittest.TestCase):
             self.assertIn("immutable", r_well.headers.get("Cache-Control", ""))
 
             # Negative coordinate tile route must succeed
-            r_neg_tile = client.get(f"/api/explorer/tile/{scan0}/bottom_left/-300/-1200")
+            r_neg_tile = client.get(f"/api/explorer/tile/{scan0}/bottom_left/0/-1200")
             self.assertEqual(r_neg_tile.status_code, 200)
             self.assertIn("immutable", r_neg_tile.headers.get("Cache-Control", ""))
 

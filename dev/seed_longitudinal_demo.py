@@ -2,7 +2,7 @@
 dev/seed_longitudinal_demo.py
 ────────────────────────────────────────────────────────────────
 Generate a realistic multi-hour 6-well circular-scan dataset
-(exact 514 captured tiles / 92 clipped tiles geometry) with
+(exact 493 captured tiles / 113 clipped tiles geometry) with
 visibly growing organoids at selected coordinates, and pre-build
 the Longitudinal Explorer Tier 1 / Tier 2 mosaics & manifest.
 
@@ -146,7 +146,7 @@ def seed_demo(
                 cv2.imwrite(str(out_dir / fname), frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
                 total_written += 1
 
-        print(f"  Hour {h_idx + 1}/{hours} ({scan_start.strftime('%Y-%m-%d %H:%M')}): wrote 514 tiles")
+        print(f"  Hour {h_idx + 1}/{hours} ({scan_start.strftime('%Y-%m-%d %H:%M')}): wrote 493 tiles")
 
     manifest = None
     if build_cache:
@@ -175,7 +175,7 @@ def main() -> None:
     parser.add_argument("--no-cache", action="store_true", help="Skip pre-building explorer mosaics")
     args = parser.parse_args()
 
-    print(f"Seeding {args.hours} hourly circular scans ({args.hours * 514} tiles) into {args.out} ...")
+    print(f"Seeding {args.hours} hourly circular scans ({args.hours * 493} tiles) into {args.out} ...")
     seed_demo(args.out, hours=args.hours, tile_size=args.tile_size, build_cache=not args.no_cache)
     print("Done! Start dev server with: python dev/run_server.py and open http://localhost:3000/explorer")
 

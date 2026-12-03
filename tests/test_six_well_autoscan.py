@@ -42,20 +42,20 @@ class SixWellAutoscanTests(unittest.TestCase):
     def _make_nav(self, tmp_dir: Path) -> StageNavigator:
         return StageNavigator(state_path=tmp_dir / "stage_position.json", step_delay=0.0)
 
-    def test_default_plan_produces_exact_514_tiles_with_expected_per_well_counts(self):
+    def test_default_plan_produces_exact_493_tiles_with_expected_per_well_counts(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 514)
+            self.assertEqual(plan["total_tiles"], 493)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
-                    "bl": 63,
+                    "bl": 53,
                     "bm": 96,
                     "br": 91,
-                    "tl": 67,
+                    "tl": 56,
                     "tm": 101,
                     "tr": 96,
                 },
@@ -78,12 +78,12 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 174600)
+            self.assertEqual(total_steps, 163800)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
-            cloud_storage.object_key("bl_-300_-1200_20261201_180000.jpg"),
-            "2026-12-01/bottom_left/bl_-300_-1200_20261201_180000.jpg",
+            cloud_storage.object_key("bl_0_-1200_20261201_180000.jpg"),
+            "2026-12-01/bottom_left/bl_0_-1200_20261201_180000.jpg",
         )
         self.assertEqual(
             cloud_storage.object_key("tm_4000_4000_20261201_230000.jpg"),
@@ -275,7 +275,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 514)
+        self.assertEqual(payload["total_tiles"], 493)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)

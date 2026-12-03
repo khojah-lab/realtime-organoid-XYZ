@@ -65,15 +65,15 @@ class TestStageNavigatorLimits(unittest.TestCase):
         pos = self.nav.jog_axis("x", 50, self.cancel)
         self.assertEqual(pos["x"], -2050)
 
-    def test_default_soft_limits_clamp_x_at_minus_300_and_9300(self):
+    def test_default_soft_limits_clamp_x_at_0_and_9300(self):
         with tempfile.TemporaryDirectory() as d:
             nav = StageNavigator(state_path=Path(d) / "fresh_state.json", step_delay=0.0)
             self.assertEqual(
                 nav.soft_limits,
-                {"min_x": -300, "max_x": 9300, "min_y": -1200, "max_y": 6500},
+                {"min_x": 0, "max_x": 9300, "min_y": -1200, "max_y": 6500},
             )
             pos = nav.move_to(-1000, 0)
-            self.assertEqual(pos["x"], -300)
+            self.assertEqual(pos["x"], 0)
             pos = nav.move_to(9600, 0)
             self.assertEqual(pos["x"], 9300)
 
