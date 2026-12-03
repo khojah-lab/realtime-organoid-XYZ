@@ -189,33 +189,21 @@ class SixWellAutoscanTests(unittest.TestCase):
             emitted: list[tuple[str, dict]] = []
             cancel = threading.Event()
 
-            focused_wells = []
-
-            def focus_at_center(capture, *, cancel):
-                well = next(name for name, xy in nav.bookmarks.items()
-                            if tuple(xy) == (nav.pos["x"], nav.pos["y"]))
-                focused_wells.append(well)
-
             def fake_capture(sid, name, taken, jpeg_bytes):
                 self.assertEqual(sid, "scan_sid_1")
                 self.assertIsNotNone(taken.tzinfo)
                 self.assertGreater(len(jpeg_bytes), 0)
-                well_id = name.split("_", 1)[0]
-                self.assertEqual(well_id, stage_navigator.WELL_SHORT_IDS[focused_wells[-1]])
                 captured_names.append(name)
                 return str(tmp / name)
 
             with (
                 mock.patch.object(scanner, "get_navigator", return_value=nav),
-                mock.patch.object(nav, "autofocus") as focus,
                 mock.patch.object(scanner, "capture_fresh_bgr_frame", side_effect=_fake_frame),
                 mock.patch.object(scanner, "set_led"),
                 mock.patch.object(scanner.storage_manager, "capture", side_effect=fake_capture),
                 mock.patch.object(scanner, "emit_socket_event", side_effect=lambda ev, data: emitted.append((ev, data))),
             ):
-                focus.side_effect = focus_at_center
                 result = scanner._run_scan("scan_sid_1", cancel, timing_dir=timing_dir)
-                self.assertEqual(focused_wells, list(stage_navigator.DEFAULT_WELL_SCAN_ORDER))
 
             self.assertIsNotNone(result)
             self.assertIn("photos in", result)
@@ -259,7 +247,6 @@ class SixWellAutoscanTests(unittest.TestCase):
 
             with (
                 mock.patch.object(scanner, "get_navigator", return_value=nav),
-                mock.patch.object(nav, "autofocus") as focus,
                 mock.patch.object(scanner, "capture_fresh_bgr_frame", side_effect=capture_and_cancel),
                 mock.patch.object(scanner, "set_led"),
                 mock.patch.object(scanner.storage_manager, "capture", side_effect=lambda sid, name, taken, data: name),
@@ -343,7 +330,6 @@ class SixWellAutoscanTests(unittest.TestCase):
 
             with (
                 mock.patch.object(scanner, "get_navigator", return_value=nav),
-                mock.patch.object(nav, "autofocus") as focus,
                 mock.patch.object(scanner, "set_led"),
                 mock.patch.object(scanner, "_capture_tile_photo", side_effect=capture_with_one_failure),
                 mock.patch.object(

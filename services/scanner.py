@@ -344,18 +344,6 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
 
                 log_event(f"SCAN_WELL_BEGIN      [{w_idx}/{len(planned_wells)}] {well_name} ({short_id}, {len(tiles)} tiles)")
 
-                scan_status["current_step"] = f"Autofocusing {well_name} ({w_idx}/{len(planned_wells)})..."
-                emit_socket_event("scan_status", get_scan_status())
-                nav.move_to(*well_plan["center"], cancel=cancel)
-                if cancel.is_set():
-                    status_label = "stopped"
-                    return None
-                try:
-                    nav.autofocus(capture_fresh_bgr_frame, cancel=cancel)
-                except Exception as exc:
-                    status_label = "failed"
-                    raise RuntimeError(f"Autofocus failed at {well_name}: {exc}") from exc
-
                 for tile in tiles:
                     if cancel.is_set():
                         status_label = "stopped"
