@@ -7,6 +7,12 @@ Prompts:
 2. What criteria should I use to judge whether illumination correction is good? Please suggest relevant papers or documentation.
 3. Based on the methods I decide to choose, set up the notebook
 
+Eric:
+I used Gemini 4 Neon with Antigravity harness for all the code writing for this project. My development process was the following: 
+1. I would state the feature or update that I would want to do and then ask for all the important information and research that would be related to the feature I was developing.
+2. I would then ask it to use the /grill-me skill to generate a long-horizon plan Markdown file for that feature. I made sure that the plan was aligned with my vision of the project
+3. I would then start a new conversation that uses the Markdown file as context to develop the smallest scope possible to implement and iterate on the feature from there. 
+
 <<<<<<< Updated upstream
 =======
 Amy: 
