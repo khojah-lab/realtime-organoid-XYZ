@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/controls.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/navigation-scan.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/image-browser.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/explorer-tab.css') }}">
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.3/jquery.min.js"></script>
 <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
 <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
@@ -294,11 +295,128 @@
             <div id="action-log"></div>
         </div>
 
-        <!-- TAB 4: EXPLORER (TODO) -->
+        <!-- TAB 4: EXPLORER -->
         <div class="bottom-tab-panel" data-panel="explorer" hidden>
-            <div class="explorer-todo">
-                <p class="explorer-todo-title">🔬 Explorer — TODO</p>
-                <p class="explorer-todo-sub">Longitudinal Image Explorer tab will be integrated here in a later pass.</p>
+            <div class="exp-panel">
+                <!-- Top Control Bar -->
+                <div class="exp-toolbar">
+                    <div class="exp-left">
+                        <div class="exp-mode-group" role="group" aria-label="Explorer view scope">
+                            <button type="button" class="exp-mode-btn" data-mode="plate" aria-pressed="true">6-Well</button>
+                            <button type="button" class="exp-mode-btn" data-mode="well" aria-pressed="false">1-Well</button>
+                            <button type="button" class="exp-mode-btn" data-mode="coord" aria-pressed="false">1-Coord</button>
+                        </div>
+
+                        <select id="exp-well-select" class="exp-select" hidden aria-label="Select well">
+                            <option value="top_left">TL (top_left)</option>
+                            <option value="top_middle">TM (top_middle)</option>
+                            <option value="top_right">TR (top_right)</option>
+                            <option value="bottom_left" selected>BL (bottom_left)</option>
+                            <option value="bottom_middle">BM (bottom_middle)</option>
+                            <option value="bottom_right">BR (bottom_right)</option>
+                        </select>
+
+                        <select id="exp-coord-select" class="exp-select" hidden aria-label="Select coordinate"></select>
+
+                        <button type="button" id="exp-refresh" class="exp-btn" title="Re-scan images">↻</button>
+                    </div>
+
+                    <div class="exp-right">
+                        <label class="exp-label" for="exp-from">From</label>
+                        <input type="datetime-local" id="exp-from" class="exp-date">
+                        <label class="exp-label" for="exp-to">To</label>
+                        <input type="datetime-local" id="exp-to" class="exp-date">
+                        <button type="button" id="exp-download" class="exp-btn-primary" disabled>⬇ Download</button>
+                        <button type="button" id="exp-export-stitched" class="exp-btn" disabled>⬇ Export Stitched</button>
+                    </div>
+                </div>
+
+                <!-- Main Viewport -->
+                <div class="exp-stage">
+                    <div id="exp-empty-msg" class="exp-status-msg">Open the Explorer tab to load scans.</div>
+
+                    <!-- VIEW 1: 6-WELL -->
+                    <div id="exp-view-plate" hidden>
+                        <div class="exp-plate-grid" id="exp-plate-grid"></div>
+                    </div>
+
+                    <!-- VIEW 2: 1-WELL + 6-WELL MINIMAP -->
+                    <div id="exp-view-well" hidden>
+                        <div class="exp-detail-split">
+                            <div class="exp-detail-main">
+                                <div class="exp-well-meta">
+                                    <span id="exp-well-title"></span>
+                                    <span class="exp-muted">Click any tile to view 1-Coord</span>
+                                </div>
+                                <div class="exp-mosaic-stage" id="exp-well-stage">
+                                    <img id="exp-well-img" alt="Well mosaic">
+                                    <div id="exp-well-selected" hidden></div>
+                                    <div id="exp-well-highlight" hidden></div>
+                                    <div id="exp-well-tip" class="exp-hover-tip" hidden></div>
+                                </div>
+                            </div>
+
+                            <aside class="exp-detail-side">
+                                <div>
+                                    <div class="exp-mini-title">
+                                        <span>Plate Position</span>
+                                        <button type="button" class="exp-btn" id="exp-well-back-plate">← 6-Well</button>
+                                    </div>
+                                    <div class="exp-plate-mini" id="exp-well-plate-mini"></div>
+                                </div>
+                            </aside>
+                        </div>
+                    </div>
+
+                    <!-- VIEW 3: 1-COORD + PLATE & TILE MINIMAPS -->
+                    <div id="exp-view-coord" hidden>
+                        <div class="exp-detail-split">
+                            <div class="exp-detail-main">
+                                <div class="exp-coord-head">
+                                    <span id="exp-coord-title" style="font-family:monospace;font-weight:600;color:#1a237e;"></span>
+                                    <button type="button" class="exp-btn" id="exp-coord-back">← Back to well</button>
+                                </div>
+                                <div class="exp-coord-stage">
+                                    <img id="exp-coord-img" alt="Single coordinate tile">
+                                    <div id="exp-coord-missing" class="exp-coord-missing" hidden>No image for this coordinate at this timepoint.</div>
+                                </div>
+                            </div>
+
+                            <aside class="exp-detail-side">
+                                <div>
+                                    <div class="exp-mini-title">
+                                        <span>Well</span>
+                                        <button type="button" class="exp-btn" id="exp-coord-back-plate">← 6-Well</button>
+                                    </div>
+                                    <div class="exp-plate-mini" id="exp-coord-plate-mini"></div>
+                                </div>
+
+                                <div class="exp-coord-mini-wrap">
+                                    <div class="exp-mini-title">
+                                        <span>Tile Position</span>
+                                        <span id="exp-coord-mini-hover" class="exp-muted" style="font-family:monospace;"></span>
+                                    </div>
+                                    <div class="exp-coord-mini-grid" id="exp-coord-tile-mini"></div>
+                                    <div class="exp-nudge-row" aria-label="Step to neighboring tile">
+                                        <button type="button" class="exp-btn" data-exp-nudge="-1,0" title="Left (X−)">◀</button>
+                                        <button type="button" class="exp-btn" data-exp-nudge="0,1"  title="Up (Y+)">▲</button>
+                                        <button type="button" class="exp-btn" data-exp-nudge="0,-1" title="Down (Y−)">▼</button>
+                                        <button type="button" class="exp-btn" data-exp-nudge="1,0"  title="Right (X+)">▶</button>
+                                    </div>
+                                </div>
+                            </aside>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Time Scrubber -->
+                <div class="exp-scrubber">
+                    <button type="button" id="exp-btn-prev" class="exp-btn" title="Previous timepoint">&#9664;</button>
+                    <button type="button" id="exp-btn-play" class="exp-btn" title="Play / Pause">▶ Play</button>
+                    <button type="button" id="exp-btn-next" class="exp-btn" title="Next timepoint">&#9654;</button>
+                    <input type="range" id="exp-time-slider" class="exp-slider" min="0" max="0" value="0">
+                    <span id="exp-time-readout" class="exp-time-readout">0 / 0</span>
+                </div>
             </div>
         </div>
     </div>
@@ -315,6 +433,7 @@
 <script src="{{ url_for('static', filename='js/scanner-detect.js') }}"></script>
 <script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
+<script src="{{ url_for('static', filename='js/explorer-tab.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

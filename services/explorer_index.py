@@ -512,6 +512,73 @@ class ExplorerIndex:
                 self.build(force=False)
             return self._tile_paths.get(scan_id, {}).get(well, {}).get(f"{int(x)},{int(y)}")
 
+    def collect_download_files(
+        self,
+        *,
+        scope: str,
+        fmt: str = "tiles",
+        well: str | None = None,
+        x: int | None = None,
+        y: int | None = None,
+        dt_from: str | None = None,
+        dt_to: str | None = None,
+    ) -> list[tuple[Path, str]]:
+        """
+        Return a list of (disk_path, archive_name) pairs matching the requested
+        explorer scope ('plate' | 'well' | 'coord'), format ('tiles' | 'stitched'),
+        and optional ISO date/datetime range [dt_from, dt_to].
+        """
+        with self._lock:
+            manifest = self.get_manifest(auto_build=True)
+            if not self._tile_paths:
+                self.build(force=False)
+
+            lo = dt_from.strip() if dt_from else ""
+            hi = dt_to.strip() if dt_to else ""
+            if lo and len(lo) == 10:
+                lo += "T00:00"
+            if hi and len(hi) == 10:
+                hi += "T23:59"
+
+            matched_scans = []
+            for scan in manifest.get("scans", []):
+                ts = str(scan.get("timestamp", ""))[:16]
+                if lo and ts < lo:
+                    continue
+                if hi and ts > hi:
+                    continue
+                matched_scans.append(scan)
+
+            items: list[tuple[Path, str]] = []
+            for scan in matched_scans:
+                scan_id = scan["scan_id"]
+                if fmt == "stitched":
+                    if scope == "plate":
+                        p = self.plate_mosaic_path(scan_id)
+                        if p.exists():
+                            items.append((p, f"plate_{scan_id}.jpg"))
+                    elif scope == "well" and well:
+                        p = self.well_mosaic_path(scan_id, well)
+                        if p.exists():
+                            items.append((p, f"{well}_{scan_id}.jpg"))
+                else:
+                    scan_wells = self._tile_paths.get(scan_id, {})
+                    if scope == "plate":
+                        for wname in PLATE_LAYOUT_WELLS:
+                            for p in scan_wells.get(wname, {}).values():
+                                if p.exists():
+                                    items.append((p, f"{scan_id}/{wname}/{p.name}"))
+                    elif scope == "well" and well:
+                        for p in scan_wells.get(well, {}).values():
+                            if p.exists():
+                                items.append((p, f"{scan_id}/{p.name}"))
+                    elif scope == "coord" and well is not None and x is not None and y is not None:
+                        p = scan_wells.get(well, {}).get(f"{int(x)},{int(y)}")
+                        if p and p.exists():
+                            items.append((p, p.name))
+
+            return items
+
 
 _explorer_instance: ExplorerIndex | None = None
 _explorer_lock = threading.Lock()
