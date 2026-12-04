@@ -19,6 +19,7 @@ from config import (
     CAPTURE_INTERVAL_SEC,
     STREAM_INTERVAL_SEC,
     STREAM_JPEG_QUALITY,
+    STREAM_WIDTH,
     CAMERA_REQUEST_TIMEOUT_SEC,
     CAMERA_STALL_TIMEOUT_SEC,
     CAMERA_MAX_FAILURES_BEFORE_RESTART,
@@ -234,7 +235,14 @@ def _capture_loop() -> None:
     while True:
         frame = capture_bgr_frame()
         if frame is not None:
-            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, STREAM_JPEG_QUALITY])
+            height, width = frame.shape[:2]
+            if width > STREAM_WIDTH:
+                preview = cv2.resize(
+                    frame, (STREAM_WIDTH, round(height * STREAM_WIDTH / width)), interpolation=cv2.INTER_AREA
+                )
+            else:
+                preview = frame
+            ok, buf = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, STREAM_JPEG_QUALITY])
             jpeg_bytes = buf.tobytes() if ok else None
             with _frame_cond:
                 _latest_frame = frame

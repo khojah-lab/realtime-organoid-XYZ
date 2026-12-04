@@ -7,6 +7,7 @@ mappings, and scan parameters for the XYZ Organoid Imaging System.
 """
 
 import os
+import secrets
 from pathlib import Path
 import pytz
 
@@ -37,9 +38,22 @@ for _directory in (IMAGE_DIR, IMAGES_UPLOAD_DIR, IMAGES_DOWNLOADED_DIR, LOG_DIR)
     os.makedirs(_directory, exist_ok=True)
 
 # ── Server Settings ───────────────────────────────────────────
-SECRET_KEY  = os.getenv("FLASK_SECRET_KEY", "microscopy_secret")
-SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
+# A random per-process key invalidates sessions on restart, which is acceptable
+# because the control lock is also in memory. Never fall back to a fixed key:
+# anyone who knows it can forge a logged-in session cookie.
+SECRET_KEY  = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
+# Loopback only: the public site is reached through `tailscale funnel`, which proxies to localhost.
+SERVER_HOST = os.getenv("SERVER_HOST", "127.0.0.1")
 SERVER_PORT = int(os.getenv("SERVER_PORT", "3000"))
+
+# ── Public Access ─────────────────────────────────────────────
+# Without a password nobody can take control (viewing still works).
+CONTROL_PASSWORD             = os.getenv("XYZ_CONTROL_PASSWORD", "")
+# e.g. https://xyz-pi.tail1234.ts.net, used for the Origin check and Socket.IO CORS.
+PUBLIC_ORIGIN                = os.getenv("XYZ_PUBLIC_ORIGIN", "").rstrip("/")
+CONTROL_IDLE_TIMEOUT_SEC     = 120   # holder with no control input loses the lock
+CONTROL_DISCONNECT_GRACE_SEC = 10    # lets the holder reload the page without losing the lock
+MAX_VIDEO_VIEWERS            = 12
 
 # ── GPIO Pin Assignments (BCM Numbering) ──────────────────────
 LIMIT_SWITCH_LR = 17
@@ -56,8 +70,11 @@ CAMERA_MAIN_SIZE                   = (1024, 1024)   # High-quality capture & str
 CAMERA_LORES_SIZE                  = (800, 800)     # Legacy alias (not allocated in Unicam to save CMA)
 CAMERA_BUFFER_COUNT                = 4              # Single-stream DMA buffer count (conserves Pi CMA)
 CAPTURE_INTERVAL_SEC               = 0.033          # ~30 FPS capture loop
-STREAM_INTERVAL_SEC                = 0.033          # ~30 FPS MJPEG stream loop
-STREAM_JPEG_QUALITY                = 80
+# The live stream is downscaled: every viewer pulls it over the Pi's uplink.
+# Full-resolution frames are still used for scans and manual captures.
+STREAM_WIDTH                       = 640
+STREAM_INTERVAL_SEC                = 0.1            # ~10 FPS MJPEG stream loop
+STREAM_JPEG_QUALITY                = 60
 CAPTURE_JPEG_QUALITY               = 90
 CAMERA_REQUEST_TIMEOUT_SEC         = 2.5            # Bounded timeout per Picamera2 request
 CAMERA_STALL_TIMEOUT_SEC           = 5.0            # Max frame age before stream is flagged stalled

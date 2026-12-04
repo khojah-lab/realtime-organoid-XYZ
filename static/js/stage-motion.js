@@ -213,7 +213,7 @@ function bindHoldToMove(buttonId, url) {
 
     function sendMove(isRepeat) {
         requestsInFlight++;
-        $.get(url, moveParams(pressSteps, isRepeat))
+        $.post(url, moveParams(pressSteps, isRepeat))
             .done(function(response) { if (response === "OK") burstsAccepted++; })
             .always(function() {
                 requestsInFlight--;
@@ -225,7 +225,7 @@ function bindHoldToMove(buttonId, url) {
     function reportHoldEnd() {
         reportWhenSettled = false;
         if (burstsAccepted <= 1) return;
-        $.get("/move_hold_end", {
+        $.post("/move_hold_end", {
             direction: url.slice(1),
             seconds: ((Date.now() - pressStartMs) / 1000).toFixed(1),
             bursts: burstsAccepted
@@ -253,7 +253,7 @@ function bindHoldToMove(buttonId, url) {
     $(window).on("pointerup pointercancel blur", stopRepeating);
     // Keyboard activation (Enter/Space) has no pointer events; detail is 0 for it
     $(buttonId).on("click", function(event) {
-        if (event.detail === 0 && tapStepsInput.reportValidity()) $.get(url, moveParams(tapStepsInput.valueAsNumber, false));
+        if (event.detail === 0 && tapStepsInput.reportValidity()) $.post(url, moveParams(tapStepsInput.valueAsNumber, false));
     });
 }
 
@@ -263,4 +263,4 @@ bindHoldToMove("#btn-left",     "/left");
 bindHoldToMove("#btn-right",    "/right");
 bindHoldToMove("#btn-up",       "/up");
 bindHoldToMove("#btn-down",     "/down");
-$("#btn-stop").click(function() { $.get("/stop"); });
+$("#btn-stop").click(function() { $.post("/stop"); });

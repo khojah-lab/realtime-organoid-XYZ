@@ -6,7 +6,10 @@ hardware connectivity status, and system parameter synchronization.
 ────────────────────────────────────────────────────────────────
 """
 
+import threading
+
 from flask import Blueprint, Response, jsonify, render_template
+from config import MAX_VIDEO_VIEWERS
 from hardware import get_disconnected_hardware
 from hardware.camera import generate_mjpeg_frames, get_camera_status
 from hardware.gpio_control import toggle_led
@@ -15,6 +18,9 @@ from services.stage_navigator import get_navigator
 from services.telemetry import emit_socket_event, get_recent_logs, log_event
 
 main_bp = Blueprint("main", __name__)
+
+# Each viewer holds a server thread and uplink bandwidth for as long as the stream is open.
+video_slots = threading.BoundedSemaphore(MAX_VIDEO_VIEWERS)
 
 # Shared UI system parameters
 system_params = {
@@ -35,16 +41,20 @@ def index():
 @main_bp.route("/video")
 def video():
     """Live multipart MJPEG stream from the microscope camera."""
+    if not video_slots.acquire(blocking=False):
+        return "Too many viewers. Try again shortly.", 503
     resp = Response(
         generate_mjpeg_frames(),
         mimetype="multipart/x-mixed-replace; boundary=frame",
     )
+    # Not a generator `finally`: that never runs if the client leaves before the first frame.
+    resp.call_on_close(video_slots.release)
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
     return resp
 
 
-@main_bp.route("/led_toggle")
+@main_bp.route("/led_toggle", methods=["POST"])
 def led_toggle():
     """Toggle the sample illumination LED and log the action."""
     state = toggle_led()

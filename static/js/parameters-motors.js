@@ -4,7 +4,7 @@
 
 // ── LED Light Control ────────────────────────────────────────
 $("#led-btn").click(function() {
-    $.get("/led_toggle", function(state) {
+    $.post("/led_toggle", function(state) {
         if (state === "1") {
             $("#led-btn").addClass("on");
         } else {

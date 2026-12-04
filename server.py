@@ -15,9 +15,12 @@ import os
 from flask import Flask
 from flask_socketio import SocketIO
 
+from access_control import register_access_control
 from config import (
+    CONTROL_PASSWORD,
     IMAGE_DIR,
     IMAGES_UPLOAD_DIR,
+    PUBLIC_ORIGIN,
     SECRET_KEY,
     SERVER_HOST,
     SERVER_PORT,
@@ -58,9 +61,18 @@ def create_app() -> tuple[Flask, SocketIO]:
     app = Flask(__name__, template_folder="templates", static_folder="static")
     app.config["SECRET_KEY"] = SECRET_KEY
 
-    socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
+    # None allows same-origin only. Behind the HTTPS funnel the origin differs
+    # from what Flask sees, so the public origin is listed explicitly.
+    socketio = SocketIO(
+        app,
+        cors_allowed_origins=[PUBLIC_ORIGIN] if PUBLIC_ORIGIN else None,
+        async_mode="threading",
+    )
     set_socketio(socketio)
 
+    if not CONTROL_PASSWORD:
+        print("[ACCESS] XYZ_CONTROL_PASSWORD is not set: nobody can take control (viewing only).")
+    register_access_control(app, socketio)
     register_routes(app)
 
     # Start background daemon services

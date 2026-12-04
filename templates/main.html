@@ -12,7 +12,8 @@
 <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
 <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
 </head>
-<body>
+{% set authed = session.get('authed') and session.get('sid') %}
+<body data-authed="{{ 1 if authed else 0 }}">
 
 <!-- ═══════════════════════════════════
      POSITION CONFIRMATION MODAL
@@ -39,6 +40,18 @@
     <p>Organoid Microscopy System</p>
 </div>
 
+<div id="access-bar" role="region" aria-label="Control access">
+    <span id="access-status">Checking access…</span>
+    <form id="login-form" hidden>
+        <input type="password" id="login-password" placeholder="Control password" autocomplete="current-password" required>
+        <button type="submit">Log in</button>
+    </form>
+    <button type="button" id="btn-take-control" hidden>Take control</button>
+    <button type="button" id="btn-release-control" hidden>Release control</button>
+    <button type="button" id="btn-logout" hidden>Log out</button>
+    <span id="access-message" role="alert"></span>
+</div>
+
 <!-- ═══════════════════════════════════
      TOP ROW — Feed + Parameters
 ════════════════════════════════════ -->
@@ -55,7 +68,7 @@
             <button id="scan-unlock-btn" type="button">Unlock anyway</button>
         </div>
 
-        <div class="controls-row">
+        <div class="controls-row needs-control">
 
             <!-- XY PAD -->
             <div>
@@ -122,12 +135,13 @@
         </div>
 
         <!-- MANUAL PICTURE CAPTURE & RECENT GALLERY -->
+        {% if authed %}
         <section class="manual-capture-box" id="manual-capture-box" aria-labelledby="manual-capture-heading">
             <div class="manual-capture-header">
                 <b id="manual-capture-heading">Manual Picture Capture</b>
                 <span id="manual-capture-count" class="manual-capture-muted"></span>
             </div>
-            <div class="manual-capture-bar">
+            <div class="manual-capture-bar needs-control">
                 <button type="button" id="btn-manual-capture" class="manual-capture-btn">📷 Take Picture</button>
                 <input type="text" id="manual-capture-label" maxlength="60" placeholder="Optional note / label (e.g. well A1 focus)">
                 <span id="manual-capture-status" role="status"></span>
@@ -150,11 +164,12 @@
             <div id="manual-capture-empty" class="manual-capture-muted">No manual pictures taken yet.</div>
             <div id="manual-capture-grid" class="manual-capture-grid"></div>
         </section>
+        {% endif %}
     </div>
 
     <!-- STAGE & SCAN CONTROLS -->
     <div class="slidecontainer panel">
-        <section class="scan-box origin-calibration" id="stage-autofocus" aria-label="Focus controls">
+        <section class="scan-box origin-calibration needs-control" id="stage-autofocus" aria-label="Focus controls">
             <fieldset id="focus-actions" aria-label="Focus height" disabled>
                 <button type="button" id="focus-recall" disabled>Autofocus</button>
                 <span id="focus-status" role="status"></span>
@@ -167,7 +182,7 @@
             </fieldset>
         </section>
 
-        <section class="scan-box origin-calibration" aria-labelledby="xy-origin-heading">
+        <section class="scan-box origin-calibration needs-control" aria-labelledby="xy-origin-heading">
             <h3 id="xy-origin-heading">XY origin</h3>
             <details>
                 <summary>Advanced calibration</summary>
@@ -177,7 +192,7 @@
         </section>
 
         <!-- ── STAGE NAVIGATION & 6-WELL BOOKMARKS ── -->
-        <div class="scan-box" id="nav_box">
+        <div class="scan-box needs-control" id="nav_box">
             <div class="nav-box-header">
                 <b>6-Well Stage Navigation &amp; Bookmarks</b>
                 <small>Go = move · Sync = override coords (no motion) · Set = save current pos</small>
@@ -200,7 +215,7 @@
         </div>
 
         <!-- ── 6-WELL SCAN & LANDMARK VERIFICATION ── -->
-        <div class="scan-box" id="scan_box">
+        <div class="scan-box needs-control" id="scan_box">
             <h3 class="scan-section-title">Run a scan once</h3>
             <div>Last manual scan: <span id="scan_last">Loading…</span></div>
             <div role="status"><strong id="scan-mode-status"></strong><span id="scan_progress"></span></div>
@@ -261,7 +276,9 @@
             </div>
         </div>
 
-        {% include 'drive_storage_panel.html' %}
+        {% if authed %}
+        <div class="needs-control">{% include 'drive_storage_panel.html' %}</div>
+        {% endif %}
 
         <!-- ACTION LOG -->
         <div class="action-log-header">
@@ -276,6 +293,7 @@
 <!-- ═══════════════════════════════════
      BOTTOM ROW — Image Browser
 ════════════════════════════════════ -->
+{% if authed %}
 <div class="bottom-row">
 
     <div class="pastimagecontainer panel" id="capture-browser">
@@ -326,17 +344,21 @@
         </div>
     </div>
 </div>
+{% endif %}
 <br><br>
 
 <!-- ═══════════════════════════════════
      JAVASCRIPT
 ════════════════════════════════════ -->
 <script src="{{ url_for('static', filename='js/socket-log.js') }}"></script>
+<script src="{{ url_for('static', filename='js/access.js') }}"></script>
 <script src="{{ url_for('static', filename='js/stage-motion.js') }}"></script>
 <script src="{{ url_for('static', filename='js/parameters-motors.js') }}"></script>
 <script src="{{ url_for('static', filename='js/scanner-detect.js') }}"></script>
+{% if authed %}
 <script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
+{% endif %}
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

@@ -141,3 +141,20 @@ body {
 .modal-btn-no:hover {
     background: #ddd;
 }
+
+/* ── ACCESS BAR & CONTROL LOCK ── */
+#access-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 50px 0;
+}
+
+#access-bar.is-controlling #access-status { color: #1b6e2d; font-weight: bold; }
+#access-message { color: #b3261e; }
+
+.needs-control[inert] {
+    opacity: 0.5;
+    user-select: none;
+}
