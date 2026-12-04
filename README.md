@@ -52,7 +52,30 @@ python3 server.py
 ```
 
 ---
-Open the site here (your device must be connected to tailscale): http://100.112.125.34:3000/
+The server listens on `127.0.0.1:3000` only. It is published to the internet by Tailscale Funnel (next section).
+
+---
+
+### 2b. Public Website (Tailscale Funnel)
+Anyone can open the public URL in a browser without Tailscale. Viewers see the live video and scan status. One shared password unlocks the captures browser and control, and only one browser session can hold control at a time (it is released by **Release control**, closing the page, or 2 minutes without input).
+
+**One-time setup (needs the shared Tailscale admin login):**
+1. In the Tailscale admin console, enable **HTTPS Certificates** (DNS page) and allow Funnel for the Pi (the `funnel` node attribute in the access controls).
+2. On the Pi: `sudo tailscale funnel --bg 3000`. Check with `tailscale funnel status`. The public URL is `https://<machine>.<tailnet>.ts.net`.
+3. Add these to the `xyz.service` environment (`sudo systemctl edit xyz`), then `sudo systemctl restart xyz`:
+
+```ini
+[Service]
+Environment=XYZ_CONTROL_PASSWORD=<long random shared password>
+Environment=XYZ_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net
+Environment=FLASK_SECRET_KEY=<long random string>
+```
+
+- Without `XYZ_CONTROL_PASSWORD`, nobody can take control (viewing still works).
+- `FLASK_SECRET_KEY` is optional. If unset, a random key is generated at each start, which logs everyone out on restart.
+- Change the password when someone leaves the lab.
+- Funnel limits bandwidth, so the live stream is downscaled and capped at 12 viewers (`MAX_VIDEO_VIEWERS` in `config.py`). Size, frame rate and quality default to 640x640, 15 fps and 65, and can be lowered with `XYZ_STREAM_SIZE`, `XYZ_STREAM_FPS` and `XYZ_STREAM_JPEG_QUALITY`.
+- The captures browser, Explorer, Time Plot and Storage tabs, and manual photos, are only shown to logged-in users. The Log tab and plate map are public.
 
 ---
 

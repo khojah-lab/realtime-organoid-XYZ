@@ -98,7 +98,7 @@ $("#scannowbtn").click(function() {
 
 $("#modal-yes").click(function() {
     $("#position-modal-overlay").removeClass("active");
-    $.get("/scan_now");
+    $.post("/scan_now");
 });
 
 $("#modal-no").click(function() {

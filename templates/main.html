@@ -14,7 +14,8 @@
 <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
 <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
 </head>
-<body>
+{% set authed = session.get('authed') and session.get('sid') %}
+<body data-authed="{{ 1 if authed else 0 }}">
 
 <!-- ═══════════════════════════════════
      POSITION CONFIRMATION MODAL
@@ -35,6 +36,18 @@
 
 <div class="page-shell">
 
+    <div id="access-bar" role="region" aria-label="Control access">
+        <span id="access-status">Checking…</span>
+        <form id="login-form" hidden>
+            <input type="password" id="login-password" placeholder="Control password" autocomplete="current-password" required>
+            <button type="submit">Log in</button>
+        </form>
+        <button type="button" id="btn-take-control" hidden>Take control</button>
+        <button type="button" id="btn-release-control" hidden>Release control</button>
+        <button type="button" id="btn-logout" hidden>Log out</button>
+        <span id="access-message" role="alert"></span>
+    </div>
+
     <!-- ═══════════════════════════════════
          TOP WORKSPACE — 40% Live Feed + Controls | 60% Bare 6-Well Navigation + Scan
     ════════════════════════════════════ -->
@@ -50,7 +63,7 @@
                 <button id="scan-unlock-btn" type="button">Unlock anyway</button>
             </div>
 
-            <div class="controls-row">
+            <div class="controls-row needs-control">
 
                 <!-- XY PAD -->
                 <div>
@@ -118,7 +131,7 @@
             </div>
 
             <!-- Direct Coordinate Goto -->
-            <div class="nav-goto-row">
+            <div class="nav-goto-row needs-control">
                 <span class="nav-goto-label">Go to XY:</span>
                 <input type="number" id="nav-goto-x" class="nav-coord-input" placeholder="X" value="0">
                 <input type="number" id="nav-goto-y" class="nav-coord-input" placeholder="Y" value="0">
@@ -128,7 +141,7 @@
             </div>
 
             <!-- Direct Coordinate Override (Set Current Position) -->
-            <div class="nav-set-row">
+            <div class="nav-set-row needs-control">
                 <span class="nav-goto-label">Set as XY:</span>
                 <input type="number" id="nav-set-x" class="nav-coord-input" placeholder="X" value="0">
                 <input type="number" id="nav-set-y" class="nav-coord-input" placeholder="Y" value="0">
@@ -137,7 +150,7 @@
             </div>
 
             <!-- 6-WELL SCAN & LANDMARK VERIFICATION (flat) -->
-            <div id="scan_box">
+            <div id="scan_box" class="needs-control">
                 <div class="scan-actions-row" role="group" aria-label="Run one scan">
                     <button class="scannowbutton" id="scannowbtn" type="button">▶ 6-Well Scan</button>
                     <button class="stop-scan-btn" id="btn-stop-scan" type="button" disabled>■ Stop Scan</button>
@@ -205,14 +218,25 @@
     ════════════════════════════════════ -->
     <div class="bottom-tabs-wrap">
         <div class="bottom-tab-bar" role="tablist" aria-label="Dashboard tools">
+            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="capture">📷 Photo Capture</button>
+            {% endif %}
+            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
+            {% endif %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="log">📜 Log</button>
+            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="explorer">🔬 Explorer</button>
+            {% endif %}
+            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="beads">📈 Time Plot</button>
+            {% endif %}
         </div>
 
+        {% if authed %}
         {% include 'bead_plot.html' %}
+        {% endif %}
+        {% if authed %}
         <!-- TAB 1: PHOTO CAPTURE (Manual Gallery + Image Browser) -->
         <div class="bottom-tab-panel" data-panel="capture" hidden>
             <section id="manual-capture-box" aria-label="Manual Picture Capture">
@@ -286,9 +310,11 @@
         </div>
 
         <!-- TAB 2: STORAGE -->
-        <div class="bottom-tab-panel" data-panel="storage" hidden>
+        <div class="bottom-tab-panel needs-control" data-panel="storage" hidden>
             {% include 'drive_storage_panel.html' %}
         </div>
+
+        {% endif %}
 
         <!-- TAB 3: LOG -->
         <div class="bottom-tab-panel" data-panel="log" hidden>
@@ -299,6 +325,7 @@
             <div id="action-log"></div>
         </div>
 
+        {% if authed %}
         <!-- TAB 4: EXPLORER -->
         <div class="bottom-tab-panel" data-panel="explorer" hidden>
             <div class="exp-panel">
@@ -423,6 +450,7 @@
                 </div>
             </div>
         </div>
+        {% endif %}
     </div>
 
 </div>
@@ -431,14 +459,17 @@
      JAVASCRIPT
 ════════════════════════════════════ -->
 <script src="{{ url_for('static', filename='js/socket-log.js') }}"></script>
+<script src="{{ url_for('static', filename='js/access.js') }}"></script>
 <script src="{{ url_for('static', filename='js/plate-map.js') }}"></script>
 <script src="{{ url_for('static', filename='js/stage-motion.js') }}"></script>
 <script src="{{ url_for('static', filename='js/parameters-motors.js') }}"></script>
 <script src="{{ url_for('static', filename='js/scanner-detect.js') }}"></script>
+{% if authed %}
 <script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/explorer-tab.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bead-plot.js') }}"></script>
+{% endif %}
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

@@ -52,7 +52,7 @@ MOVE_DIRECTIONS = {"up", "down", "left", "right", "forward", "backward"}
 def _parse_steps() -> int:
     """Use the requested step count for both taps and hold repeats."""
     try:
-        val = int(request.args.get("steps", DEFAULT_MANUAL_STEPS))
+        val = int(request.values.get("steps", DEFAULT_MANUAL_STEPS))
         return max(1, min(10000, abs(val)))
     except (ValueError, TypeError):
         return DEFAULT_MANUAL_STEPS
@@ -63,12 +63,12 @@ def start_move(axis: str, steps: int, event_name: str, delta_label: str):
     Validate scan-running state, acquire the per-axis lock non-blocking,
     and run `StageNavigator.jog_axis` in a background daemon thread.
     """
-    if get_scan_status()["running"] and not request.args.get("override"):
-        if not request.args.get("repeat"):
+    if get_scan_status()["running"] and not request.values.get("override"):
+        if not request.values.get("repeat"):
             log_event(f"{event_name}_REJECTED  Scan in progress")
         return "SCAN_RUNNING", 409
 
-    is_repeat = bool(request.args.get("repeat"))
+    is_repeat = bool(request.values.get("repeat"))
     lock = axis_locks[axis]
     if not lock.acquire(blocking=False):
         return "BUSY"
@@ -94,53 +94,53 @@ def start_move(axis: str, steps: int, event_name: str, delta_label: str):
 
 
 # ── XYZ Stepper Stage Controls (Tracked via StageNavigator) ───
-@motion_bp.route("/up")
+@motion_bp.route("/up", methods=["POST"])
 def up():
     s = _parse_steps()
     return start_move("z", s, "MOVE_UP", f"dz=+{s}")
 
 
-@motion_bp.route("/down")
+@motion_bp.route("/down", methods=["POST"])
 def down():
     s = _parse_steps()
     return start_move("z", -s, "MOVE_DOWN", f"dz=-{s}")
 
 
-@motion_bp.route("/left")
+@motion_bp.route("/left", methods=["POST"])
 def left():
     s = _parse_steps()
     return start_move("x", -s, "MOVE_LEFT", f"dx=-{s}")
 
 
-@motion_bp.route("/right")
+@motion_bp.route("/right", methods=["POST"])
 def right():
     s = _parse_steps()
     return start_move("x", s, "MOVE_RIGHT", f"dx=+{s}")
 
 
-@motion_bp.route("/forward")
+@motion_bp.route("/forward", methods=["POST"])
 def forward():
     # +Y moves from bottom row toward top row (stepper.BACKWARD inside StageNavigator)
     s = _parse_steps()
     return start_move("y", s, "MOVE_FORWARD", f"dy=+{s}")
 
 
-@motion_bp.route("/backward")
+@motion_bp.route("/backward", methods=["POST"])
 def backward():
     # -Y moves from top row toward bottom row (stepper.FORWARD inside StageNavigator)
     s = _parse_steps()
     return start_move("y", -s, "MOVE_BACKWARD", f"dy=-{s}")
 
 
-@motion_bp.route("/move_hold_end")
+@motion_bp.route("/move_hold_end", methods=["POST"])
 def move_hold_end():
     """Reported by the UI when an arrow is released after a hold (not for single taps)."""
-    direction = request.args.get("direction", "")
+    direction = request.values.get("direction", "")
     if direction not in MOVE_DIRECTIONS:
         return "Unknown direction", 400
     try:
-        seconds = float(request.args.get("seconds", 0))
-        bursts  = int(request.args.get("bursts", 0))
+        seconds = float(request.values.get("seconds", 0))
+        bursts  = int(request.values.get("bursts", 0))
     except ValueError:
         return "Bad number", 400
     pos = get_navigator().pos
@@ -151,7 +151,7 @@ def move_hold_end():
     return "OK"
 
 
-@motion_bp.route("/stop")
+@motion_bp.route("/stop", methods=["POST"])
 def stop():
     for cancel in jog_cancels.values():
         cancel.set()
@@ -195,7 +195,7 @@ def nav_zero():
 @motion_bp.route("/nav/reset_to", methods=["POST"])
 def nav_reset_to():
     """Override software (X, Y) coordinates to a bookmark without moving the motors."""
-    data = request.get_json(silent=True) or request.form or request.args
+    data = request.get_json(silent=True) or request.form or request.values
     name = (data.get("name") or "").strip()
     nav = get_navigator()
     if name not in nav.bookmarks:
@@ -230,7 +230,7 @@ def nav_set_position():
 @motion_bp.route("/nav/mark", methods=["POST"])
 def nav_mark():
     """Save or overwrite a bookmark with current (X, Y) or explicit coordinates."""
-    data = request.get_json(silent=True) or request.form or request.args
+    data = request.get_json(silent=True) or request.form or request.values
     name = (data.get("name") or "").strip()
     if not name:
         return jsonify({"error": "Bookmark name required"}), 400
@@ -245,7 +245,7 @@ def nav_mark():
 @motion_bp.route("/nav/config", methods=["POST"])
 def nav_config():
     """Update soft limits and/or circular scan geometry."""
-    data = request.get_json(silent=True) or request.form or request.args
+    data = request.get_json(silent=True) or request.form or request.values
     nav = get_navigator()
     try:
         if all(k in data for k in ("min_x", "max_x", "min_y", "max_y")):
@@ -291,7 +291,7 @@ def nav_goto():
         log_event("NAV_GOTO_REJECTED    Scan in progress")
         return jsonify({"error": "Scan in progress"}), 409
 
-    data = request.get_json(silent=True) or request.form or request.args
+    data = request.get_json(silent=True) or request.form or request.values
     nav = get_navigator()
     name = (data.get("name") or "").strip()
 
@@ -351,7 +351,7 @@ def stop_scan():
 @motion_bp.route("/nav/verify_landmark", methods=["POST"])
 def nav_verify_landmark():
     """Log operator visual verification of the (0, 0) landmark after a scan."""
-    data = request.get_json(silent=True) or request.form or request.args
+    data = request.get_json(silent=True) or request.form or request.values
     centered = str(data.get("centered", "true")).lower() in ("true", "1", "yes")
     pos = get_navigator().pos
     if centered:
@@ -362,13 +362,13 @@ def nav_verify_landmark():
 
 
 # ── DC Shaker Motor Controls ──────────────────────────────────
-@motion_bp.route("/update_parameters_motor")
+@motion_bp.route("/update_parameters_motor", methods=["POST"])
 def update_parameters_motor():
     """Run or stop all 4 DC motor channels simultaneously."""
     try:
-        speed    = float(request.args.get("motorspeed", 0))
-        duration = float(request.args.get("spin_dur", 0))
-        flow_dir = request.args.get("flow_dir", "OFF").upper()
+        speed    = float(request.values.get("motorspeed", 0))
+        duration = float(request.values.get("spin_dur", 0))
+        flow_dir = request.values.get("flow_dir", "OFF").upper()
 
         system_params["motor_speed"]    = speed
         system_params["spin_duration"]  = duration
@@ -391,14 +391,14 @@ def update_parameters_motor():
     return "OK"
 
 
-@motion_bp.route("/dc_motor")
+@motion_bp.route("/dc_motor", methods=["POST"])
 def dc_motor():
     """Control a single DC motor channel (1–4)."""
     try:
-        ch        = int(request.args.get("ch", 1))
-        speed     = float(request.args.get("speed", 0))
-        direction = request.args.get("direction", "FORWARD").upper()
-        duration  = float(request.args.get("duration", 0))
+        ch        = int(request.values.get("ch", 1))
+        speed     = float(request.values.get("speed", 0))
+        direction = request.values.get("direction", "FORWARD").upper()
+        duration  = float(request.values.get("duration", 0))
 
         threading.Thread(
             target=set_motor,
@@ -414,10 +414,10 @@ def dc_motor():
     return "OK"
 
 
-@motion_bp.route("/dc_motor_stop")
+@motion_bp.route("/dc_motor_stop", methods=["POST"])
 def dc_motor_stop():
     """Immediately stop a single DC motor channel or all channels."""
-    ch = request.args.get("ch")
+    ch = request.values.get("ch")
     log_event(f"DC_CH{ch}_STOP" if ch else "DC_ALL_STOP")
     if ch:
         threading.Thread(target=stop_motor_single, args=(int(ch),), daemon=True).start()
@@ -433,10 +433,10 @@ def dc_motor_states():
 
 
 # ── Camera Zoom / Focus / Autofocus ───────────────────────────
-@motion_bp.route("/update_parameters_zoom_focus")
+@motion_bp.route("/update_parameters_zoom_focus", methods=["POST"])
 def update_zoom_focus():
-    system_params["zoom"]  = request.args.get("zoom", 0)
-    system_params["focus"] = request.args.get("focus", 0)
+    system_params["zoom"]  = request.values.get("zoom", 0)
+    system_params["focus"] = request.values.get("focus", 0)
     log_event(f"ZOOM_FOCUS           zoom={system_params['zoom']} focus={system_params['focus']}")
     print("ZOOM/FOCUS ->", system_params["zoom"], system_params["focus"])
     return "OK"
@@ -488,8 +488,8 @@ def measure_focus():
         return jsonify(nav.get_public_state())
 
 
-@motion_bp.route("/autofocus")
-@motion_bp.route("/autofocus_camera_from_html")
+@motion_bp.route("/autofocus", methods=["POST"])
+@motion_bp.route("/autofocus_camera_from_html", methods=["POST"])
 def autofocus():
     log_event("AUTOFOCUS_REQUEST")
     print("AUTOFOCUS REQUEST")
