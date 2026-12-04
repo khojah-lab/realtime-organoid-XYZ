@@ -6,6 +6,8 @@
 // this file only reflects the state in the UI.
 (function() {
     var pageWasRenderedLoggedIn = document.body.dataset.authed === "1";
+    // Other scripts read this to pick thumbnails (public) or full-size images (login only)
+    window.xyzLoggedIn = pageWasRenderedLoggedIn;
     var state = { authed: false, controlling: false, held: false, login_available: false };
 
     function showMessage(text) {

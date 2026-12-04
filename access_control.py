@@ -46,14 +46,25 @@ VIEW_ENDPOINTS = frozenset({
     "motion.nav_scan_plan",
     "motion.dc_motor_states",
     "access.state",
+    # Stored images, reduced resolution only: listings and mosaics.
+    "captures.dates",
+    "captures.scans",
+    "manual_capture.list_manual_captures",
+    "explorer.explorer_manifest",
+    "explorer.explorer_plate_mosaic",
+    "explorer.explorer_well_mosaic",
 })
 
-# Read-only routes that expose stored images or storage details.
-LOGIN_ENDPOINTS = frozenset({
-    "drive_storage.status",
-    "manual_capture.list_manual_captures",
+# Serve the full-size image by default and a small thumbnail with ?thumb=...
+# Anyone may fetch the thumbnail; the full image needs a login.
+THUMBNAIL_OR_LOGIN_ENDPOINTS = frozenset({
+    "captures.image",
     "manual_capture.manual_capture_image",
 })
+
+# Everything else under these is login-only: full-resolution tiles, downloads
+# and zips, the analysis plot, the standalone explorer page, and storage details.
+LOGIN_ENDPOINTS = frozenset({"drive_storage.status"})
 LOGIN_BLUEPRINTS = frozenset({"captures", "explorer", "bead_plot"})
 
 # POSTs that work without a login (to log in) or only need one (to take or release control).
@@ -67,10 +78,16 @@ class Access(enum.Enum):
     CONTROL = "control"
 
 
-def required_access(endpoint: str | None, method: str) -> Access:
+def required_access(endpoint: str | None, method: str, query=None) -> Access:
+    """`query` is the request's query-string mapping (request.args)."""
+    query = query or {}
     if endpoint is None:
         return Access.PUBLIC  # unmatched URL: let Flask answer 404/405
     if method in SAFE_METHODS:
+        if endpoint in THUMBNAIL_OR_LOGIN_ENDPOINTS:
+            # Same truthiness checks as the routes: ?download wins over ?thumb in the manual route
+            wants_thumbnail = bool(query.get("thumb")) and not query.get("download")
+            return Access.PUBLIC if wants_thumbnail else Access.LOGIN
         if endpoint in VIEW_ENDPOINTS:
             return Access.PUBLIC
         if endpoint in LOGIN_ENDPOINTS or endpoint.split(".")[0] in LOGIN_BLUEPRINTS:
@@ -241,7 +258,7 @@ def register_access_control(
 
     @app.before_request
     def enforce_access():
-        access = required_access(request.endpoint, request.method)
+        access = required_access(request.endpoint, request.method, request.args)
         if request.method not in SAFE_METHODS and not _origin_allowed():
             return jsonify(error="Cross-origin request rejected"), 403
         if access is Access.PUBLIC:

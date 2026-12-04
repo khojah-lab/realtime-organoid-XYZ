@@ -73,7 +73,8 @@
         if (posText) parts.push(posText);
         if (item.bytes) parts.push(formatSize(item.bytes));
 
-        $("#manual-preview-img").attr("src", item.url);
+        // Only logged-in users may fetch the full-size image
+        $("#manual-preview-img").attr("src", window.xyzLoggedIn ? item.url : (item.thumb_url || item.url + "?thumb=1"));
         $("#manual-capture-caption").text(parts.join(" · "));
         $("#manual-download-link")
             .attr("href", item.url + "?download=1")

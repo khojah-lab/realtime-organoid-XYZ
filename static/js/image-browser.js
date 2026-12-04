@@ -80,7 +80,7 @@ function cbShowImage(position) {
     position = (position + shown.length) % shown.length;
     captureBrowser.viewIndex = position;
     var capture = shown[position];
-    $("#past_image").attr("src", "/captures/image/" + capture.name);
+    $("#past_image").attr("src", "/captures/image/" + capture.name + (window.xyzLoggedIn ? "" : "?thumb=1"));
     $("#cb-caption").text(capture.chamber.replace("_", " ") + " \u00b7 " + captureBrowser.date + " " +
                           capture.time + " (" + (position + 1) + "/" + shown.length + ")");
     $(".cb-card").each(function() { $(this).toggleClass("viewing", $(this).data("position") === position); });

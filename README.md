@@ -75,7 +75,7 @@ Environment=FLASK_SECRET_KEY=<long random string>
 - `FLASK_SECRET_KEY` is optional. If unset, a random key is generated at each start, which logs everyone out on restart.
 - Change the password when someone leaves the lab.
 - Funnel limits bandwidth, so the live stream is downscaled and capped at 12 viewers (`MAX_VIDEO_VIEWERS` in `config.py`). Size, frame rate and quality default to 640x640, 15 fps and 65, and can be lowered with `XYZ_STREAM_SIZE`, `XYZ_STREAM_FPS` and `XYZ_STREAM_JPEG_QUALITY`.
-- The captures browser, Explorer, Time Plot and Storage tabs, and manual photos, are only shown to logged-in users. The Log tab and plate map are public.
+- Anonymous viewers can browse scan images, manual photos and Explorer, but only as thumbnails and mosaics. Full-size images, raw Explorer tiles, every download or zip, the Time Plot and the Storage tab need the login.
 
 ---
 

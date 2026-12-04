@@ -218,16 +218,12 @@
     ════════════════════════════════════ -->
     <div class="bottom-tabs-wrap">
         <div class="bottom-tab-bar" role="tablist" aria-label="Dashboard tools">
-            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="capture">📷 Photo Capture</button>
-            {% endif %}
             {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
             {% endif %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="log">📜 Log</button>
-            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="explorer">🔬 Explorer</button>
-            {% endif %}
             {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="beads">📈 Time Plot</button>
             {% endif %}
@@ -236,12 +232,11 @@
         {% if authed %}
         {% include 'bead_plot.html' %}
         {% endif %}
-        {% if authed %}
         <!-- TAB 1: PHOTO CAPTURE (Manual Gallery + Image Browser) -->
         <div class="bottom-tab-panel" data-panel="capture" hidden>
             <section id="manual-capture-box" aria-label="Manual Picture Capture">
                 <div class="manual-capture-bar">
-                    <input type="text" id="manual-capture-label" maxlength="60" placeholder="Optional note / label for next photo (e.g. well A1 focus)">
+                    <input type="text" id="manual-capture-label" class="needs-control" maxlength="60" placeholder="Optional note / label for next photo (e.g. well A1 focus)">
                     <span id="manual-capture-status" role="status"></span>
                     <span id="manual-capture-count" class="manual-capture-muted"></span>
                     <button type="button" id="btn-manual-refresh" class="manual-refresh-btn">Refresh</button>
@@ -252,7 +247,7 @@
                         <button type="button" id="manual-prev-btn" title="Newer image">&#9664;</button>
                         <span id="manual-capture-caption"></span>
                         <button type="button" id="manual-next-btn" title="Older image">&#9654;</button>
-                        <a id="manual-download-link" class="manual-download-btn" href="#" download>Download</a>
+                        <a id="manual-download-link" class="manual-download-btn login-only" href="#" download>Download</a>
                     </div>
                     <img id="manual-preview-img" alt="Selected manual capture">
                 </div>
@@ -278,14 +273,14 @@
                             <div id="cb-message" class="cb-muted"></div>
                             <div id="cb-grid"></div>
 
-                            <div class="cb-row" id="cb-actions">
+                            <div class="cb-row login-only" id="cb-actions">
                                 <button id="cb-select-all" type="button">Select all shown</button>
                                 <button id="cb-select-none" type="button">Clear</button>
                                 <button id="cb-download-selected" type="button" disabled>Download selected</button>
                             </div>
                         </div>
 
-                        <div class="cb-section" id="cb-range">
+                        <div class="cb-section login-only" id="cb-range">
                             <p class="cb-section-title">Download a time range</p>
                             <div class="cb-row">
                                 From <input id="datetime_from" type="datetime-local">
@@ -309,11 +304,11 @@
             </div>
         </div>
 
+        {% if authed %}
         <!-- TAB 2: STORAGE -->
         <div class="bottom-tab-panel needs-control" data-panel="storage" hidden>
             {% include 'drive_storage_panel.html' %}
         </div>
-
         {% endif %}
 
         <!-- TAB 3: LOG -->
@@ -325,7 +320,6 @@
             <div id="action-log"></div>
         </div>
 
-        {% if authed %}
         <!-- TAB 4: EXPLORER -->
         <div class="bottom-tab-panel" data-panel="explorer" hidden>
             <div class="exp-panel">
@@ -335,7 +329,7 @@
                         <div class="exp-mode-group" role="group" aria-label="Explorer view scope">
                             <button type="button" class="exp-mode-btn" data-mode="plate" aria-pressed="true">6-Well</button>
                             <button type="button" class="exp-mode-btn" data-mode="well" aria-pressed="false">1-Well</button>
-                            <button type="button" class="exp-mode-btn" data-mode="coord" aria-pressed="false">1-Coord</button>
+                            <button type="button" class="exp-mode-btn login-only" data-mode="coord" aria-pressed="false">1-Coord</button>
                         </div>
 
                         <select id="exp-well-select" class="exp-select" hidden aria-label="Select well">
@@ -349,7 +343,7 @@
 
                         <select id="exp-coord-select" class="exp-select" hidden aria-label="Select coordinate"></select>
 
-                        <button type="button" id="exp-refresh" class="exp-btn" title="Re-scan images">↻</button>
+                        <button type="button" id="exp-refresh" class="exp-btn needs-control" title="Re-scan images">↻</button>
                     </div>
 
                     <div class="exp-right">
@@ -357,8 +351,8 @@
                         <input type="datetime-local" id="exp-from" class="exp-date">
                         <label class="exp-label" for="exp-to">To</label>
                         <input type="datetime-local" id="exp-to" class="exp-date">
-                        <button type="button" id="exp-download" class="exp-btn-primary" disabled>⬇ Download</button>
-                        <button type="button" id="exp-export-stitched" class="exp-btn" disabled>⬇ Export Stitched</button>
+                        <button type="button" id="exp-download" class="exp-btn-primary login-only" disabled>⬇ Download</button>
+                        <button type="button" id="exp-export-stitched" class="exp-btn login-only" disabled>⬇ Export Stitched</button>
                     </div>
                 </div>
 
@@ -450,7 +444,6 @@
                 </div>
             </div>
         </div>
-        {% endif %}
     </div>
 
 </div>
@@ -464,10 +457,10 @@
 <script src="{{ url_for('static', filename='js/stage-motion.js') }}"></script>
 <script src="{{ url_for('static', filename='js/parameters-motors.js') }}"></script>
 <script src="{{ url_for('static', filename='js/scanner-detect.js') }}"></script>
-{% if authed %}
 <script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/explorer-tab.js') }}"></script>
+{% if authed %}
 <script src="{{ url_for('static', filename='js/bead-plot.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
