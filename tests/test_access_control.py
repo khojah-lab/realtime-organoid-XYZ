@@ -35,6 +35,10 @@ class RequiredAccessTests(unittest.TestCase):
 
     def test_stored_images_need_login(self):
         self.assertIs(required_access("captures.image", "GET"), Access.LOGIN)
+        self.assertIs(required_access("explorer.explorer_manifest", "GET"), Access.LOGIN)
+        self.assertIs(required_access("bead_plot.dates", "GET"), Access.LOGIN)
+        self.assertIs(required_access("explorer.explorer_rebuild", "POST"), Access.CONTROL)
+        self.assertIs(required_access("motion.nav_scan_plan", "GET"), Access.PUBLIC)
         self.assertIs(required_access("drive_storage.status", "GET"), Access.LOGIN)
         self.assertIs(required_access("drive_storage.control", "POST"), Access.CONTROL)
 
@@ -158,6 +162,22 @@ class AccessFlowTests(unittest.TestCase):
         self.assertEqual(client.get("/manual_captures").status_code, 401)
         self.assertEqual(client.post("/up", headers=ORIGIN).status_code, 401)
         self.assertEqual(client.post("/scan_now", headers=ORIGIN).status_code, 401)
+
+    def test_page_hides_stored_data_tabs_from_anonymous_viewers(self):
+        anonymous = self.app.test_client().get("/").get_data(as_text=True)
+        self.assertIn('data-tab="log"', anonymous)
+        for hidden in ('data-tab="capture"', 'data-tab="explorer"', 'data-tab="beads"', "bead-plot.js", "explorer-tab.js"):
+            self.assertNotIn(hidden, anonymous)
+        self.login(self.alice)
+        logged_in = self.alice.get("/").get_data(as_text=True)
+        for shown in ('data-tab="capture"', 'data-tab="storage"', 'data-tab="explorer"', 'data-tab="beads"', "bead-plot.js"):
+            self.assertIn(shown, logged_in)
+
+    def test_explorer_and_time_plot_data_need_login(self):
+        client = self.app.test_client()
+        self.assertEqual(client.get("/api/explorer/manifest").status_code, 401)
+        self.assertEqual(client.get("/api/bead-plot/dates").status_code, 401)
+        self.assertEqual(client.get("/nav/scan_plan").status_code, 200)
 
     def test_control_routes_reject_get(self):
         self.login(self.alice)

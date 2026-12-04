@@ -178,5 +178,13 @@
         });
     }
 
-    loadManualCaptures(true);
+    var _manualLoaded = false;
+    window.ManualCaptureTab = {
+        onOpen: function() {
+            if (!_manualLoaded) {
+                _manualLoaded = true;
+                loadManualCaptures(true);
+            }
+        }
+    };
 })();

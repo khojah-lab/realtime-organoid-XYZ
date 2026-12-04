@@ -57,6 +57,9 @@ function renderScanStatus(msg) {
     $("#scan-mode-status").text(modeLabel && !automaticRunActive ? modeLabel + " · " : "");
     $("#scan_box").toggleClass("scan-running", !!msg.running);
     $("#scannowbtn").prop("disabled", !!msg.running).toggleClass("active-scan", !!msg.running && !automaticRunActive);
+    if (window.PlateMap) {
+        window.PlateMap.updateScanStatus(msg);
+    }
 }
 
 socket.on('scan_status', renderScanStatus);

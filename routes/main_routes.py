@@ -51,6 +51,7 @@ def video():
     resp.call_on_close(video_slots.release)
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
+    resp.headers["X-Accel-Buffering"] = "no"
     return resp
 
 

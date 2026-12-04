@@ -42,20 +42,20 @@ class SixWellAutoscanTests(unittest.TestCase):
     def _make_nav(self, tmp_dir: Path) -> StageNavigator:
         return StageNavigator(state_path=tmp_dir / "stage_position.json", step_delay=0.0)
 
-    def test_default_plan_produces_exact_535_tiles_with_expected_per_well_counts(self):
+    def test_default_plan_produces_exact_493_tiles_with_expected_per_well_counts(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 535)
+            self.assertEqual(plan["total_tiles"], 493)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
-                    "bl": 73,
+                    "bl": 53,
                     "bm": 96,
                     "br": 91,
-                    "tl": 78,
+                    "tl": 56,
                     "tm": 101,
                     "tr": 96,
                 },
@@ -65,7 +65,7 @@ class SixWellAutoscanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan_a = nav.plan_multi_well_circular_scan()
-            nav.pos["x"], nav.pos["y"] = 8100, 4250
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
             plan_b = nav.plan_multi_well_circular_scan()
 
             self.assertEqual(
@@ -78,36 +78,39 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 178300)
+            self.assertEqual(total_steps, 163800)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
-            cloud_storage.object_key("bl_-600_-1200_20261201_180000.jpg"),
-            "bottom_left/-600_-1200/2026-12-01/bl_-600_-1200_20261201_180000.jpg",
+            cloud_storage.object_key("bl_0_-1200_20261201_180000.jpg"),
+            "2026-12-01/bottom_left/bl_0_-1200_20261201_180000.jpg",
         )
         self.assertEqual(
-            cloud_storage.object_key("tm_4050_4250_20261201_230000.jpg"),
-            "top_middle/4050_4250/2026-12-01/tm_4050_4250_20261201_230000.jpg",
+            cloud_storage.object_key("tm_4000_4000_20261201_230000.jpg"),
+            "2026-12-01/top_middle/tm_4000_4000_20261201_230000.jpg",
         )
         self.assertIsNone(cloud_storage.object_key("invalid_name.jpg"))
         self.assertEqual(
-            drive_backup.parse_tile_name("br_8100_0_20261201_090000.jpg"),
-            ("bottom_right", "8100_0", "2026-12-01"),
+            drive_backup.parse_tile_name("br_8000_0_20261201_090000.jpg"),
+            ("bottom_right", "8000_0", "2026-12-01"),
         )
         self.assertEqual(storage_manager.RETENTION_HOURS, 24)
         self.assertEqual(storage_manager.RETENTION, 24 * 3600)
 
-    def test_drive_upload_resolves_and_caches_well_coord_date_folders(self):
+    def test_drive_upload_resolves_and_caches_date_well_folders(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d).resolve()
             db_path = tmp / "storage_state.sqlite3"
             sample1 = tmp / "bl_0_0_20261201_010000.jpg"
-            sample2 = tmp / "bl_0_0_20261201_020000.jpg"
+            sample2 = tmp / "bl_400_-200_20261201_020000.jpg"
+            sample3 = tmp / "tm_4000_4000_20261201_030000.jpg"
             sample1.write_bytes(b"img-1")
             sample2.write_bytes(b"img-2")
+            sample3.write_bytes(b"img-3")
 
             created_folders: list[tuple[str, str]] = []
             uploaded: list[tuple[str, str]] = []
+            folder_meta: dict[str, dict] = {}
 
             class _FakeFiles:
                 def create(self, body=None, fields=None, supportsAllDrives=True):
@@ -115,7 +118,18 @@ class SixWellAutoscanTests(unittest.TestCase):
                     name = body["name"]
                     created_folders.append((parent, name))
                     fid = f"fid_{len(created_folders)}"
-                    return mock.Mock(execute=lambda: {"id": fid})
+                    folder_meta[fid] = {
+                        "id": fid,
+                        "name": name,
+                        "mimeType": drive_backup.FOLDER_MIME,
+                        "trashed": False,
+                        "parents": [parent],
+                        "owners": [{"emailAddress": drive_backup.DRIVE_EXPECTED_EMAIL}],
+                    }
+                    return mock.Mock(execute=lambda num_retries=3: {"id": fid})
+
+                def get(self, fileId=None, fields=None, supportsAllDrives=True):
+                    return mock.Mock(execute=lambda num_retries=3: dict(folder_meta[fileId]))
 
             fake_client = mock.Mock(files=lambda: _FakeFiles())
 
@@ -139,27 +153,131 @@ class SixWellAutoscanTests(unittest.TestCase):
                 self.assertEqual(
                     created_folders,
                     [
-                        ("root_drive_id", "bottom_left"),
-                        ("fid_1", "0_0"),
-                        ("fid_2", "2026-12-01"),
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_1", "bottom_left"),
                     ],
                 )
 
-                # Second upload to the same well/coord/date must reuse cached folder IDs (0 new folder calls)
+                # Different coordinate in the same well & date must reuse cached folder IDs (0 new folder calls)
                 r2 = storage_manager.drive_upload(
                     sample2,
                     {"name": sample2.name, "destination": "root_drive_id", "taken": time.time()},
                 )
                 self.assertEqual(r2, "file_2")
-                self.assertEqual(len(created_folders), 3)
-                self.assertEqual(uploaded, [(sample1.name, "fid_3"), (sample2.name, "fid_3")])
+                self.assertEqual(len(created_folders), 2)
+
+                # Different well on the same date must reuse cached date folder and only create the new well folder
+                r3 = storage_manager.drive_upload(
+                    sample3,
+                    {"name": sample3.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(r3, "file_3")
+                self.assertEqual(
+                    created_folders,
+                    [
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_1", "bottom_left"),
+                        ("fid_1", "top_middle"),
+                    ],
+                )
+                self.assertEqual(
+                    uploaded,
+                    [
+                        (sample1.name, "fid_2"),
+                        (sample2.name, "fid_2"),
+                        (sample3.name, "fid_3"),
+                    ],
+                )
+
+    def test_drive_upload_evicts_cached_folder_moved_into_archive(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            db_path = tmp / "storage_state.sqlite3"
+            sample1 = tmp / "bl_0_0_20261201_010000.jpg"
+            sample2 = tmp / "bl_400_-200_20261201_020000.jpg"
+            sample3 = tmp / "bl_800_-200_20261201_030000.jpg"
+            sample1.write_bytes(b"img-1")
+            sample2.write_bytes(b"img-2")
+            sample3.write_bytes(b"img-3")
+
+            created_folders: list[tuple[str, str]] = []
+            uploaded: list[tuple[str, str]] = []
+            folder_meta: dict[str, dict] = {}
+
+            class _FakeFiles:
+                def create(self, body=None, fields=None, supportsAllDrives=True):
+                    parent = body["parents"][0]
+                    name = body["name"]
+                    created_folders.append((parent, name))
+                    fid = f"fid_{len(created_folders)}"
+                    folder_meta[fid] = {
+                        "id": fid,
+                        "name": name,
+                        "mimeType": drive_backup.FOLDER_MIME,
+                        "trashed": False,
+                        "parents": [parent],
+                        "owners": [{"emailAddress": drive_backup.DRIVE_EXPECTED_EMAIL}],
+                    }
+                    return mock.Mock(execute=lambda num_retries=3: {"id": fid})
+
+                def get(self, fileId=None, fields=None, supportsAllDrives=True):
+                    return mock.Mock(execute=lambda num_retries=3: dict(folder_meta[fileId]))
+
+            fake_client = mock.Mock(files=lambda: _FakeFiles())
+
+            with (
+                mock.patch.object(storage_manager, "DB", db_path),
+                mock.patch.object(drive_backup, "DRIVE_FOLDER_ID", "root_drive_id"),
+                mock.patch.object(drive_backup, "validate_destination"),
+                mock.patch.object(drive_backup, "list_files", return_value=[]),
+                mock.patch.object(drive_backup, "get_client", return_value=fake_client),
+                mock.patch.object(
+                    drive_backup,
+                    "upload_one",
+                    side_effect=lambda path, folder_id, digest: uploaded.append((path.name, folder_id)) or f"file_{len(uploaded)}",
+                ),
+            ):
+                # First upload creates root/2026-12-01 (fid_1) and fid_1/bottom_left (fid_2).
+                storage_manager.drive_upload(
+                    sample1,
+                    {"name": sample1.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(uploaded[-1], (sample1.name, "fid_2"))
+
+                # Simulate user moving 2026-12-01 into an archive folder on Drive.
+                folder_meta["fid_1"]["parents"] = ["archive_folder_id"]
+
+                # Next upload must NOT reuse fid_1/fid_2 inside archive; it must create fresh folders under root.
+                storage_manager.drive_upload(
+                    sample2,
+                    {"name": sample2.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(
+                    created_folders,
+                    [
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_1", "bottom_left"),
+                        ("root_drive_id", "2026-12-01"),
+                        ("fid_3", "bottom_left"),
+                    ],
+                )
+                self.assertEqual(uploaded[-1], (sample2.name, "fid_4"))
+
+                # Simulate user trashing the well folder fid_4 -> must re-create under fid_3.
+                folder_meta["fid_4"]["trashed"] = True
+                storage_manager.drive_upload(
+                    sample3,
+                    {"name": sample3.name, "destination": "root_drive_id", "taken": time.time()},
+                )
+                self.assertEqual(created_folders[-1], ("fid_3", "bottom_left"))
+                self.assertEqual(uploaded[-1], (sample3.name, "fid_5"))
 
     def test_end_to_end_six_well_scan_registers_captures_in_storage_manager(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d).resolve()
             nav = self._make_nav(tmp)
             nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
-            nav.pos["x"], nav.pos["y"] = 8100, 4250
+            nav.pos["x"], nav.pos["y"] = 8000, 4000
 
             timing_dir = tmp / "timing_data"
             captured_names: list[str] = []
@@ -190,7 +308,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(len(verify_events), 1)
             self.assertEqual(verify_events[0]["well"], "all_6_wells")
 
-            self.assertEqual(len(captured_names), 30)
+            self.assertEqual(len(captured_names), 28)
             for name in captured_names:
                 self.assertRegex(name, FILENAME_RE)
 
@@ -199,10 +317,10 @@ class SixWellAutoscanTests(unittest.TestCase):
             report = json.loads(reports[0].read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["storage_scan_id"], "scan_sid_1")
-            self.assertEqual(report["initial_position"], {"x": 8100, "y": 4250})
+            self.assertEqual(report["initial_position"], {"x": 8000, "y": 4000})
             self.assertEqual(report["start_position"], {"x": 0, "y": 0})
             self.assertEqual(report["well_order"], ["bl", "bm", "br", "tr", "tm", "tl"])
-            self.assertEqual(report["tiles_captured"], 30)
+            self.assertEqual(report["tiles_captured"], 28)
             self.assertEqual(report["tiles_failed"], 0)
             self.assertEqual(len(report["per_well"]), 6)
 
@@ -237,6 +355,109 @@ class SixWellAutoscanTests(unittest.TestCase):
             report = json.loads(reports[0].read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "stopped")
             self.assertEqual(report["tiles_captured"], 3)
+
+    def test_nav_scan_plan_endpoint_returns_plan_geometry_and_limits(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            with mock.patch.object(motion_routes, "get_navigator", return_value=nav):
+                resp = app.test_client().get("/nav/scan_plan")
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.get_json()
+        self.assertEqual(payload["total_tiles"], 493)
+        self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
+        self.assertEqual(payload["soft_limits"], nav.soft_limits)
+        self.assertEqual(payload["geometry"], nav.geometry)
+
+    def test_nav_set_position_overrides_coordinates_and_clears_uncertainty(self):
+        from flask import Flask
+        from routes import motion_routes
+
+        app = Flask(__name__)
+        app.register_blueprint(motion_routes.motion_bp)
+
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.state["position_uncertain"] = True
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": False}),
+            ):
+                resp = app.test_client().post("/nav/set_position", json={"x": 4000, "y": 4000})
+
+            self.assertEqual(resp.status_code, 200)
+            payload = resp.get_json()
+            self.assertEqual(payload["current_position"]["x"], 4000)
+            self.assertEqual(payload["current_position"]["y"], 4000)
+            self.assertFalse(payload["position_uncertain"])
+
+            with (
+                mock.patch.object(motion_routes, "get_navigator", return_value=nav),
+                mock.patch.object(motion_routes, "get_scan_status", return_value={"running": True}),
+            ):
+                blocked = app.test_client().post("/nav/set_position", json={"x": 0, "y": 0})
+            self.assertEqual(blocked.status_code, 409)
+
+    def test_scan_progress_tracks_completed_failed_and_resets_on_finish(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d).resolve()
+            nav = self._make_nav(tmp)
+            nav.set_geometry(well_radius_steps=600, step_x=600, step_y=600, move_settle_sec=0.0)
+
+            timing_dir = tmp / "timing_data"
+            emitted_status: list[dict] = []
+            cancel = scanner.reserve_scan("six_chamber", source="manual")
+            self.assertIsNotNone(cancel)
+            capture_calls = {"n": 0}
+
+            def capture_with_one_failure(sid, short_id, x, y, *, max_retries=2):
+                idx = capture_calls["n"]
+                capture_calls["n"] += 1
+                if idx == 1:
+                    return None
+                return str(tmp / f"{short_id}_{x}_{y}.jpg")
+
+            with (
+                mock.patch.object(scanner, "get_navigator", return_value=nav),
+                mock.patch.object(scanner, "set_led"),
+                mock.patch.object(scanner, "_capture_tile_photo", side_effect=capture_with_one_failure),
+                mock.patch.object(
+                    scanner,
+                    "emit_socket_event",
+                    side_effect=lambda ev, data: emitted_status.append(data) if ev == "scan_status" else None,
+                ),
+            ):
+                try:
+                    scanner._run_scan("scan_sid_progress", cancel, timing_dir=timing_dir)
+                finally:
+                    scanner.finish_scan_status(cancel, "stopped", "ok")
+
+            progress_events = [s["scan_progress"] for s in emitted_status if s.get("scan_progress")]
+            self.assertTrue(progress_events)
+            tile_events = [
+                p for p in progress_events
+                if p["phase"] == "scanning" and p["current_tile_index"] is not None
+            ]
+            self.assertEqual(tile_events[0]["current_tile_index"], 0)
+            self.assertEqual(tile_events[-1]["current_tile_index"], 27)
+            self.assertEqual(tile_events[0]["total_tiles"], 28)
+
+            returning_events = [p for p in progress_events if p["phase"] == "returning_to_zero"]
+            self.assertEqual(len(returning_events), 1)
+            self.assertIsNone(returning_events[0]["current_tile_index"])
+            self.assertEqual(returning_events[0]["failed_indices"], [1])
+            self.assertEqual(len(returning_events[0]["completed_indices"]), 27)
+            self.assertNotIn(1, returning_events[0]["completed_indices"])
+
+            # Final emitted status after finish_scan_status resets scan_progress to None
+            self.assertIsNone(emitted_status[-1]["scan_progress"])
+            self.assertIsNone(scanner.get_scan_status()["scan_progress"])
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ from config import (
     CAPTURE_INTERVAL_SEC,
     STREAM_INTERVAL_SEC,
     STREAM_JPEG_QUALITY,
-    STREAM_WIDTH,
+    STREAM_SIZE,
     CAMERA_REQUEST_TIMEOUT_SEC,
     CAMERA_STALL_TIMEOUT_SEC,
     CAMERA_MAX_FAILURES_BEFORE_RESTART,
@@ -33,8 +33,10 @@ _startup_monotonic = time.monotonic()
 
 _latest_frame: np.ndarray | None = None
 _latest_jpeg: bytes | None = None
+_latest_jpeg_seq: int = -1
 _latest_frame_time: float = 0.0
 _latest_frame_seq: int = 0
+_active_stream_clients: int = 0
 
 _frame_lock = threading.RLock()
 _frame_cond = threading.Condition(_frame_lock)
@@ -199,6 +201,7 @@ def get_latest_frame() -> np.ndarray | None:
 def capture_fresh_bgr_frame(
     max_age_sec: float = 0.25,
     wait_timeout_sec: float = CAMERA_STALL_TIMEOUT_SEC,
+    *, require_new: bool = False,
 ) -> np.ndarray | None:
     """
     Return a fresh BGR frame for scanning/analysis by waiting on `_frame_cond`
@@ -216,42 +219,54 @@ def capture_fresh_bgr_frame(
             if (
                 _latest_frame is not None
                 and _latest_frame_time > 0.0
-                and ((now - _latest_frame_time) <= max_age_sec or _latest_frame_seq > start_seq)
+                and (_latest_frame_seq > start_seq or (not require_new and now - _latest_frame_time <= max_age_sec))
             ):
                 return _latest_frame.copy()
 
             remaining = deadline - now
             if remaining <= 0:
+                if require_new:
+                    return None
                 return _latest_frame.copy() if _latest_frame is not None else None
             _frame_cond.wait(timeout=min(remaining, 0.25))
 
 
+def _encode_stream_jpeg(frame: np.ndarray) -> bytes | None:
+    """Downscale `frame` to `STREAM_SIZE` (if smaller) and encode JPEG for live MJPEG."""
+    h, w = frame.shape[:2]
+    target_w, target_h = STREAM_SIZE
+    if w > target_w or h > target_h:
+        stream_frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
+    else:
+        stream_frame = frame
+    ok, buf = cv2.imencode(".jpg", stream_frame, [cv2.IMWRITE_JPEG_QUALITY, STREAM_JPEG_QUALITY])
+    return buf.tobytes() if ok else None
+
+
 def _capture_loop() -> None:
-    """Single-owner background loop that updates `_latest_frame` and `_latest_jpeg`."""
-    global _latest_frame, _latest_jpeg, _latest_frame_time, _latest_frame_seq
+    """Single-owner background loop that updates `_latest_frame` and (when viewed) `_latest_jpeg`."""
+    global _latest_frame, _latest_jpeg, _latest_jpeg_seq, _latest_frame_time, _latest_frame_seq
     if picam2 is None and _Picamera2_cls is None:
         return
 
     while True:
+        loop_start = time.monotonic()
         frame = capture_bgr_frame()
         if frame is not None:
-            height, width = frame.shape[:2]
-            if width > STREAM_WIDTH:
-                preview = cv2.resize(
-                    frame, (STREAM_WIDTH, round(height * STREAM_WIDTH / width)), interpolation=cv2.INTER_AREA
-                )
-            else:
-                preview = frame
-            ok, buf = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, STREAM_JPEG_QUALITY])
-            jpeg_bytes = buf.tobytes() if ok else None
+            with _frame_lock:
+                has_viewers = _active_stream_clients > 0
+            jpeg_bytes = _encode_stream_jpeg(frame) if has_viewers else None
             with _frame_cond:
                 _latest_frame = frame
-                if jpeg_bytes is not None:
-                    _latest_jpeg = jpeg_bytes
                 _latest_frame_time = time.monotonic()
                 _latest_frame_seq += 1
+                if jpeg_bytes is not None:
+                    _latest_jpeg = jpeg_bytes
+                    _latest_jpeg_seq = _latest_frame_seq
                 _frame_cond.notify_all()
-            time.sleep(CAPTURE_INTERVAL_SEC)
+            sleep_for = CAPTURE_INTERVAL_SEC - (time.monotonic() - loop_start)
+            if sleep_for > 0:
+                time.sleep(sleep_for)
         else:
             time.sleep(0.25)
 
@@ -267,20 +282,48 @@ def start_camera_capture_thread() -> None:
 
 def generate_mjpeg_frames():
     """Yield multipart MJPEG frames whenever `_latest_frame_seq` advances."""
+    global _active_stream_clients, _latest_jpeg, _latest_jpeg_seq
     last_sent_seq = -1
+    with _frame_lock:
+        _active_stream_clients += 1
     try:
         while True:
             with _frame_cond:
-                if _latest_jpeg is None or _latest_frame_seq == last_sent_seq:
+                if (_latest_jpeg is None and _latest_frame is None) or _latest_frame_seq == last_sent_seq:
                     _frame_cond.wait(timeout=1.0)
-                jpeg_bytes = _latest_jpeg
                 current_seq = _latest_frame_seq
+                jpeg_bytes = _latest_jpeg
+                jpeg_seq = _latest_jpeg_seq
+                frame_ref = _latest_frame
 
-            if jpeg_bytes is None or current_seq == last_sent_seq:
+            if current_seq == last_sent_seq:
+                continue
+
+            if jpeg_seq != current_seq and frame_ref is not None:
+                encoded = _encode_stream_jpeg(frame_ref)
+                if encoded is not None:
+                    jpeg_bytes = encoded
+                    with _frame_lock:
+                        if _latest_frame_seq == current_seq:
+                            _latest_jpeg = encoded
+                            _latest_jpeg_seq = current_seq
+
+            if jpeg_bytes is None:
                 continue
 
             last_sent_seq = current_seq
-            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg_bytes + b"\r\n"
-            time.sleep(STREAM_INTERVAL_SEC)
+            next_send = time.monotonic() + STREAM_INTERVAL_SEC
+            header = (
+                b"--frame\r\n"
+                b"Content-Type: image/jpeg\r\n"
+                b"Content-Length: " + str(len(jpeg_bytes)).encode("ascii") + b"\r\n\r\n"
+            )
+            yield header + jpeg_bytes + b"\r\n"
+            sleep_for = next_send - time.monotonic()
+            if sleep_for > 0:
+                time.sleep(sleep_for)
     except (GeneratorExit, BrokenPipeError, ConnectionResetError):
         return
+    finally:
+        with _frame_lock:
+            _active_stream_clients = max(0, _active_stream_clients - 1)

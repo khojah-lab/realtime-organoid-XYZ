@@ -66,15 +66,28 @@ XY_STEPPER_HAT_ADDR = 0x61   # XY platform (stepper1 = X, stepper2 = Y)
 DC_MOTOR_HAT_ADDR   = 0x63   # 4-channel DC shaker motors
 
 # ── Camera Configuration ──────────────────────────────────────
-CAMERA_MAIN_SIZE                   = (1024, 1024)   # High-quality capture & stream resolution
+def _parse_stream_size(raw: str, default: tuple[int, int] = (640, 640)) -> tuple[int, int]:
+    val = (raw or "").strip().lower()
+    if not val:
+        return default
+    try:
+        if "x" in val:
+            w, h = (int(part) for part in val.split("x", 1))
+        else:
+            w = h = int(val)
+        return (max(160, min(1024, w)), max(160, min(1024, h)))
+    except ValueError:
+        return default
+
+
+CAMERA_MAIN_SIZE                   = (1024, 1024)   # High-quality still capture resolution
 CAMERA_LORES_SIZE                  = (800, 800)     # Legacy alias (not allocated in Unicam to save CMA)
 CAMERA_BUFFER_COUNT                = 4              # Single-stream DMA buffer count (conserves Pi CMA)
-CAPTURE_INTERVAL_SEC               = 0.033          # ~30 FPS capture loop
-# The live stream is downscaled: every viewer pulls it over the Pi's uplink.
-# Full-resolution frames are still used for scans and manual captures.
-STREAM_WIDTH                       = 640
-STREAM_INTERVAL_SEC                = 0.1            # ~10 FPS MJPEG stream loop
-STREAM_JPEG_QUALITY                = 60
+STREAM_SIZE                        = _parse_stream_size(os.getenv("XYZ_STREAM_SIZE", "640x640"))
+STREAM_FPS                         = max(1.0, min(30.0, float(os.getenv("XYZ_STREAM_FPS", "15"))))
+CAPTURE_INTERVAL_SEC               = 1.0 / STREAM_FPS
+STREAM_INTERVAL_SEC                = 1.0 / STREAM_FPS
+STREAM_JPEG_QUALITY                = max(30, min(95, int(os.getenv("XYZ_STREAM_JPEG_QUALITY", "65"))))
 CAPTURE_JPEG_QUALITY               = 90
 CAMERA_REQUEST_TIMEOUT_SEC         = 2.5            # Bounded timeout per Picamera2 request
 CAMERA_STALL_TIMEOUT_SEC           = 5.0            # Max frame age before stream is flagged stalled

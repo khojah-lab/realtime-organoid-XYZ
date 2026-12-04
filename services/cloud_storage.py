@@ -64,12 +64,12 @@ def get_client():
 
 
 def object_key(filename: str) -> str | None:
-    """Key is `<well_full>/<x>_<y>/<YYYY-MM-DD>/<filename>`, parsed from the tile filename."""
+    """Key is `<YYYY-MM-DD>/<well_full>/<filename>`, parsed from the tile filename."""
     parsed = parse_tile_filename(filename)
     if not parsed:
         return None
-    well_full, coord, day = parsed
-    return f"{well_full}/{coord}/{day}/{filename}"
+    well_full, _coord, day = parsed
+    return f"{day}/{well_full}/{filename}"
 
 
 def upload_pending_images(staging_dir: str) -> None:

@@ -43,6 +43,7 @@ VIEW_ENDPOINTS = frozenset({
     "analysis.scan_status_route",
     "analysis.scan_schedule",
     "motion.nav_state",
+    "motion.nav_scan_plan",
     "motion.dc_motor_states",
     "access.state",
 })
@@ -53,7 +54,7 @@ LOGIN_ENDPOINTS = frozenset({
     "manual_capture.list_manual_captures",
     "manual_capture.manual_capture_image",
 })
-LOGIN_BLUEPRINTS = frozenset({"captures"})
+LOGIN_BLUEPRINTS = frozenset({"captures", "explorer", "bead_plot"})
 
 # POSTs that work without a login (to log in) or only need one (to take or release control).
 ANONYMOUS_POST_ENDPOINTS = frozenset({"access.login", "access.logout"})
