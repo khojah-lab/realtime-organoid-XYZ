@@ -33,14 +33,28 @@ class RequiredAccessTests(unittest.TestCase):
         self.assertIs(required_access("analysis.scan_schedule", "GET"), Access.PUBLIC)
         self.assertIs(required_access("analysis.scan_schedule", "POST"), Access.CONTROL)
 
-    def test_stored_images_need_login(self):
-        self.assertIs(required_access("captures.image", "GET"), Access.LOGIN)
-        self.assertIs(required_access("explorer.explorer_manifest", "GET"), Access.LOGIN)
-        self.assertIs(required_access("bead_plot.dates", "GET"), Access.LOGIN)
+    def test_reduced_resolution_images_are_public(self):
+        for endpoint in ("captures.dates", "captures.scans", "manual_capture.list_manual_captures",
+                         "explorer.explorer_manifest", "explorer.explorer_plate_mosaic",
+                         "explorer.explorer_well_mosaic"):
+            self.assertIs(required_access(endpoint, "GET"), Access.PUBLIC, endpoint)
+        for endpoint in ("captures.image", "manual_capture.manual_capture_image"):
+            self.assertIs(required_access(endpoint, "GET", {"thumb": "1"}), Access.PUBLIC, endpoint)
+
+    def test_full_size_images_and_downloads_need_login(self):
+        for endpoint in ("captures.image", "manual_capture.manual_capture_image"):
+            self.assertIs(required_access(endpoint, "GET"), Access.LOGIN, endpoint)
+            self.assertIs(required_access(endpoint, "GET", {"thumb": ""}), Access.LOGIN, endpoint)
+        # ?download wins over ?thumb in the manual route, so it must not pass as a thumbnail
+        self.assertIs(required_access("manual_capture.manual_capture_image", "GET",
+                                      {"thumb": "1", "download": "1"}), Access.LOGIN)
+        for endpoint in ("captures.zip", "explorer.explorer_full_tile", "explorer.explorer_download",
+                         "explorer.explorer_page", "bead_plot.dates", "bead_plot.day_data",
+                         "drive_storage.status"):
+            self.assertIs(required_access(endpoint, "GET", {"thumb": "1"}), Access.LOGIN, endpoint)
         self.assertIs(required_access("explorer.explorer_rebuild", "POST"), Access.CONTROL)
-        self.assertIs(required_access("motion.nav_scan_plan", "GET"), Access.PUBLIC)
-        self.assertIs(required_access("drive_storage.status", "GET"), Access.LOGIN)
         self.assertIs(required_access("drive_storage.control", "POST"), Access.CONTROL)
+        self.assertIs(required_access("motion.nav_scan_plan", "GET"), Access.PUBLIC)
 
     def test_unmatched_url_is_left_to_flask(self):
         self.assertIs(required_access(None, "GET"), Access.PUBLIC)
@@ -158,26 +172,40 @@ class AccessFlowTests(unittest.TestCase):
         client = self.app.test_client()
         self.assertEqual(client.get("/scan_status").status_code, 200)
         self.assertEqual(client.get("/access/state").get_json()["authed"], False)
-        self.assertEqual(client.get("/captures/dates").status_code, 401)
-        self.assertEqual(client.get("/manual_captures").status_code, 401)
         self.assertEqual(client.post("/up", headers=ORIGIN).status_code, 401)
         self.assertEqual(client.post("/scan_now", headers=ORIGIN).status_code, 401)
 
-    def test_page_hides_stored_data_tabs_from_anonymous_viewers(self):
+    def test_page_shows_image_tabs_but_no_download_data_to_anonymous_viewers(self):
         anonymous = self.app.test_client().get("/").get_data(as_text=True)
-        self.assertIn('data-tab="log"', anonymous)
-        for hidden in ('data-tab="capture"', 'data-tab="explorer"', 'data-tab="beads"', "bead-plot.js", "explorer-tab.js"):
+        for shown in ('data-tab="capture"', 'data-tab="explorer"', 'data-tab="log"', "explorer-tab.js", "image-browser.js"):
+            self.assertIn(shown, anonymous)
+        for hidden in ('data-tab="storage"', 'data-tab="beads"', "bead-plot.js"):
             self.assertNotIn(hidden, anonymous)
+        self.assertIn('class="cb-row login-only" id="cb-actions"', anonymous)  # hidden by CSS for anonymous
         self.login(self.alice)
         logged_in = self.alice.get("/").get_data(as_text=True)
-        for shown in ('data-tab="capture"', 'data-tab="storage"', 'data-tab="explorer"', 'data-tab="beads"', "bead-plot.js"):
+        for shown in ('data-tab="storage"', 'data-tab="beads"', "bead-plot.js"):
             self.assertIn(shown, logged_in)
 
-    def test_explorer_and_time_plot_data_need_login(self):
+    def test_anonymous_gets_thumbnails_but_not_full_size_or_downloads(self):
         client = self.app.test_client()
-        self.assertEqual(client.get("/api/explorer/manifest").status_code, 401)
+        self.assertEqual(client.get("/manual_captures").status_code, 200)
+        self.assertEqual(client.get("/manual_captures/image/missing.jpg").status_code, 401)
+        self.assertEqual(client.get("/manual_captures/image/missing.jpg?thumb=1&download=1").status_code, 401)
+        # Past the access check: the name is invalid, so the route itself answers 404
+        self.assertEqual(client.get("/manual_captures/image/missing.jpg?thumb=1").status_code, 404)
+        self.assertEqual(client.get("/captures/image/missing.jpg").status_code, 401)
+        self.assertEqual(client.get("/captures/image/missing.jpg?thumb=1").status_code, 404)
+        self.assertEqual(client.get("/captures/zip?name=x").status_code, 401)
+        self.assertEqual(client.get("/api/explorer/download?scope=plate").status_code, 401)
+        self.assertEqual(client.get("/api/explorer/tile/s/bottom_left/0/0").status_code, 401)
         self.assertEqual(client.get("/api/bead-plot/dates").status_code, 401)
         self.assertEqual(client.get("/nav/scan_plan").status_code, 200)
+
+    def test_logged_in_viewer_reaches_full_size_routes(self):
+        self.login(self.alice)
+        self.assertEqual(self.alice.get("/manual_captures/image/missing.jpg").status_code, 404)
+        self.assertEqual(self.alice.get("/captures/image/missing.jpg").status_code, 404)
 
     def test_control_routes_reject_get(self):
         self.login(self.alice)
