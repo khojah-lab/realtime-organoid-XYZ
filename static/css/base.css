@@ -205,17 +205,98 @@ body {
     background: #ddd;
 }
 
-/* ── ACCESS BAR & CONTROL LOCK ── */
+/* ── ACCESS BADGE & CONTROL LOCK ── */
+/* Floating pill, top center. Sits below the modal overlay (z-index 1000). */
 #access-bar {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 900;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    padding: 10px 50px 0;
+    gap: 8px;
+    max-width: calc(100vw - 20px);
+    padding: 5px 6px 5px 12px;
+    background: #fff;
+    border: 1px solid #d0d4dc;
+    border-radius: 999px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+    font-family: sans-serif;
+    font-size: 13px;
+    color: #333;
+    white-space: nowrap;
 }
 
-#access-bar.is-controlling #access-status { color: #1b6e2d; font-weight: bold; }
-#access-message { color: #b3261e; }
+#access-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+}
+
+#access-status::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #9aa0a6;
+}
+
+#access-bar.is-controlling #access-status::before { background: #2e9e4f; box-shadow: 0 0 0 3px rgba(46, 158, 79, 0.2); }
+#access-bar.is-free #access-status::before        { background: #1565c0; }
+#access-bar.is-blocked #access-status::before     { background: #d9822b; }
+
+#access-bar button,
+#access-bar input {
+    font: inherit;
+    border-radius: 999px;
+    padding: 3px 12px;
+}
+
+#access-bar button {
+    border: 1px solid #1565c0;
+    background: #1565c0;
+    color: #fff;
+    cursor: pointer;
+}
+
+#access-bar button:disabled { opacity: 0.45; cursor: not-allowed; }
+#access-bar #btn-release-control,
+#access-bar #btn-logout { background: #fff; color: #1565c0; }
+
+#access-bar input {
+    width: 150px;
+    border: 1px solid #c4c8d0;
+    outline: none;
+}
+
+#access-bar input:focus { border-color: #1565c0; }
+
+#login-form { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+#login-form[hidden], #access-bar button[hidden] { display: none; }
+
+#access-message {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 12px;
+    background: #fdecea;
+    color: #b71c1c;
+    border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+#access-message:empty { display: none; }
+
+/* Room for the floating badge */
+.page-shell { padding-top: 54px; }
+
+@media (max-width: 600px) {
+    #access-bar { flex-wrap: wrap; justify-content: center; border-radius: 18px; white-space: normal; }
+    #access-bar input { width: 120px; }
+}
 
 .needs-control[inert] {
     opacity: 0.5;

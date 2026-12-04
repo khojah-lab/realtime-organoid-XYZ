@@ -18,20 +18,28 @@
             location.reload();
             return;
         }
-        var status;
+        var label, detail, mood;
         if (!state.authed) {
-            status = state.login_available
-                ? "Viewing only. Log in to control the system."
-                : "Viewing only. Control login is not configured on this server.";
+            label = "Viewing only";
+            detail = state.login_available
+                ? "Log in to control the system."
+                : "Control login is not configured on this server.";
+            mood = "is-viewing";
         } else if (state.controlling) {
-            status = "You are controlling the system. Control is released after 2 minutes without input.";
+            label = "You have control";
+            detail = "Control is released after 2 minutes without input.";
+            mood = "is-controlling";
         } else if (state.held) {
-            status = "Another user is controlling the system.";
+            label = "In use by someone else";
+            detail = "Another user is controlling the system.";
+            mood = "is-blocked";
         } else {
-            status = "Logged in. Control is free.";
+            label = "Control is free";
+            detail = "You are logged in. Take control to move the stage.";
+            mood = "is-free";
         }
-        $("#access-status").text(status);
-        $("#access-bar").toggleClass("is-controlling", state.controlling);
+        $("#access-status").text(label).attr("title", detail);
+        $("#access-bar").removeClass("is-viewing is-controlling is-blocked is-free").addClass(mood);
         $("#login-form").prop("hidden", state.authed || !state.login_available);
         $("#btn-take-control").prop("hidden", !state.authed || state.controlling)
                               .prop("disabled", state.held);
