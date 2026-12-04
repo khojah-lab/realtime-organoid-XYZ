@@ -4,7 +4,7 @@
 
 // ── LED Light Control ────────────────────────────────────────
 $("#led-btn").click(function() {
-    $.get("/led_toggle", function(state) {
+    $.post("/led_toggle", function(state) {
         if (state === "1") {
             $("#led-btn").addClass("on");
         } else {
@@ -22,13 +22,12 @@ socket.on('led_state', function(msg) {
 });
 
 // ── Autofocus ────────────────────────────────────────────────
-$("#focus-save, #focus-recall").click(function() {
-    var saving = this.id === "focus-save";
+$("#focus-auto").click(function() {
     var actions = $("#focus-actions").data("busy", true).prop("disabled", true);
-    $("#focus-status").text(saving ? "Saving focus height..." : "Moving to saved height...");
-    $.post(saving ? "/nav/focus/set" : "/nav/focus/return").done(function(state) {
+    $("#focus-status").text("Measuring pixel sharpness...");
+    $.post("/nav/focus/auto").done(function(state) {
         updateNavUI(state);
-        $("#focus-status").text(saving ? "Current height saved." : "At saved focus height.");
+        $("#focus-status").text("Focused at Z " + state.focus_z + " (sharpness " + state.focus_score.toFixed(1) + ").");
     }).fail(function(xhr) {
         $("#focus-status").text((xhr.responseJSON || {}).error || "Focus action unconfirmed.");
     }).always(function() {

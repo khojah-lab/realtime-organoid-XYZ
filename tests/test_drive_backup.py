@@ -246,6 +246,37 @@ class IdentityTests(unittest.TestCase):
                         drive.validate_destination()
             api.files.return_value.create.assert_not_called()
 
+    def test_archive_root_or_ancestor_rejected(self):
+        # Root named 'archive' is rejected
+        api = MagicMock()
+        api.about.return_value.get.return_value.execute.return_value = {"user": {"emailAddress": "khojahlab@gmail.com"}}
+        api.files.return_value.get.return_value.execute.return_value = {
+            "id": "root", "name": "Archive", "mimeType": drive.FOLDER_MIME, "trashed": False,
+            "parents": ["my_drive"], "owners": [{"emailAddress": "khojahlab@gmail.com"}],
+            "capabilities": {"canAddChildren": True},
+        }
+        with patch.object(drive, "get_client", return_value=api), \
+             patch.object(drive, "DRIVE_EXPECTED_EMAIL", "khojahlab@gmail.com"):
+            with self.assertRaisesRegex(RuntimeError, "archive"):
+                drive.validate_destination()
+
+        # Root nested inside an 'archive' parent folder is rejected
+        nodes = {
+            drive.DRIVE_FOLDER_ID: {
+                "id": drive.DRIVE_FOLDER_ID, "name": "XYZ_Scans", "mimeType": drive.FOLDER_MIME, "trashed": False,
+                "parents": ["arch_id"], "owners": [{"emailAddress": "khojahlab@gmail.com"}],
+                "capabilities": {"canAddChildren": True},
+            },
+            "arch_id": {"id": "arch_id", "name": "archive", "parents": ["my_drive"]},
+        }
+        api2 = MagicMock()
+        api2.about.return_value.get.return_value.execute.return_value = {"user": {"emailAddress": "khojahlab@gmail.com"}}
+        api2.files.return_value.get.side_effect = lambda fileId=None, **kw: MagicMock(execute=lambda num_retries=3: nodes[fileId])
+        with patch.object(drive, "get_client", return_value=api2), \
+             patch.object(drive, "DRIVE_EXPECTED_EMAIL", "khojahlab@gmail.com"):
+            with self.assertRaisesRegex(RuntimeError, "archive"):
+                drive.validate_destination()
+
 
 if __name__ == "__main__":
     unittest.main()

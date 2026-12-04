@@ -14,7 +14,7 @@ from routes.manual_capture_routes import create_manual_capture_blueprint
 
 
 class _DummyNav:
-    def __init__(self, x=4050, y=0, z=120):
+    def __init__(self, x=4000, y=0, z=120):
         self.pos = {"x": x, "y": y, "z": z}
 
 

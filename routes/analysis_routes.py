@@ -44,7 +44,7 @@ DATES_CACHE_SECONDS = 60
 
 
 # ── Automated 6-Well Plate Scan ───────────────────────────────
-@analysis_bp.route("/scan_now")
+@analysis_bp.route("/scan_now", methods=["POST"])
 def scan_now():
     """Trigger an immediate 6-well automated scan in a background thread."""
     threading.Thread(target=run_scan, daemon=True).start()
@@ -70,7 +70,7 @@ def scan_status_route():
 
 
 # ── Organoid Detection ────────────────────────────────────────
-@analysis_bp.route("/detect_organoid")
+@analysis_bp.route("/detect_organoid", methods=["POST"])
 def detect_organoid():
     """Run organoid detection on the current camera frame."""
     print("[DETECT] Starting organoid detection...")

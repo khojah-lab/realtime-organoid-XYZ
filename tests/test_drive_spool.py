@@ -112,6 +112,9 @@ class SpoolTests(unittest.TestCase):
         headers['Origin']='https://other.example'
         self.assertEqual(client.post('/drive-storage/control',json={'enabled':False},headers=headers).status_code,403)
         with app.test_request_context('/'):
+            from flask import session
+            self.assertNotIn('Image storage',render_template('main.html'))  # hidden from anonymous viewers
+            session['authed']=True;session['sid']='test'
             self.assertIn('Image storage',render_template('main.html'))
 
     def test_drive_queue_survives_independent_aws_failure(self):

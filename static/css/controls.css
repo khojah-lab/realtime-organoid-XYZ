@@ -19,32 +19,33 @@
 /* ── MOTION CONTROLS ── */
 .controls-row {
     display: flex;
-    gap: 24px;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
     margin-top: 12px;
 }
 
 .controls-label {
-    font-size: 0.75em;
+    font-size: 12px;
     color: #555;
     text-align: center;
-    margin-top: 5px;
-    letter-spacing: 1px;
+    margin-top: 4px;
+    letter-spacing: 0.8px;
     font-family: sans-serif;
 }
 
 /* XY pad */
 .arrow-grid {
     display: grid;
-    grid-template-columns: repeat(3, 52px);
-    grid-template-rows: repeat(3, 52px);
-    gap: 5px;
+    grid-template-columns: repeat(3, 46px);
+    grid-template-rows: repeat(3, 46px);
+    gap: 4px;
 }
 
 .arrow-grid button {
-    width: 52px;
-    height: 52px;
-    font-size: 21px;
+    width: 46px;
+    height: 46px;
+    font-size: 19px;
     cursor: pointer;
     border: 2px solid #333;
     border-radius: 7px;
@@ -95,13 +96,13 @@
     flex-direction: column;
     align-items: center;
     gap: 5px;
-    margin-top: 14px;
+    margin-top: 10px;
 }
 
 .z-controls button {
-    width: 52px;
-    height: 52px;
-    font-size: 21px;
+    width: 46px;
+    height: 46px;
+    font-size: 19px;
     cursor: pointer;
     border: 2px solid #555;
     border-radius: 7px;
@@ -114,9 +115,9 @@
 
 /* Stop */
 .stop-btn {
-    width: 52px;
-    height: 52px;
-    font-size: 17px;
+    width: 46px;
+    height: 46px;
+    font-size: 16px;
     cursor: pointer;
     border: 2px solid #900;
     border-radius: 7px;
@@ -129,14 +130,14 @@
     background: #fcc;
 }
 
-/* ── LED BUTTON ── */
+/* ── LED BUTTON, AUTOFOCUS & CAPTURE (centered on right) ── */
 .led-button {
-    width: 60px;
-    height: 60px;
+    width: 54px;
+    height: 54px;
     border-radius: 50%;
     border: 3px solid #555;
     cursor: pointer;
-    font-size: 24px;
+    font-size: 22px;
     background: #333;
     color: #666;
     transition: all 0.3s;
@@ -146,14 +147,21 @@
     background: #ffeb3b;
     color: #f57f17;
     border-color: #f9a825;
-    box-shadow: 0 0 20px #ffeb3b;
+    box-shadow: 0 0 18px #ffeb3b;
 }
 
 .led-controls {
+    flex: 1 1 120px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 5px;
+    justify-content: center;
+    gap: 6px;
+}
+
+.led-controls .manual-capture-btn {
+    padding: 5px 10px;
+    font-size: 12px;
 }
 
 /* ── STAGE POSITION & STEP SIZE CARD ── */
@@ -208,16 +216,22 @@
     align-items: center;
     gap: 5px;
     flex-wrap: wrap;
+    margin-top: 8px;
+    font-family: sans-serif;
+    font-size: 13px;
 }
 
 .nav-step-label {
     font-size: 12px;
     color: #333;
+    font-weight: 600;
 }
 
 #nav-tap-steps {
-    width: 5.5em;
+    width: 5.2em;
     padding: 2px 5px;
+    border: 1px solid #bbb;
+    border-radius: 4px;
 }
 
 .nav-step-presets {
