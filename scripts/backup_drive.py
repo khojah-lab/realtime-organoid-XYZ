@@ -16,7 +16,7 @@ def main():
         print('Lab account and destination verified. No photos uploaded or folders created.')
     else:
         print(json.dumps(status(), indent=2))
-        print('Use the website to enable new scan backups. Run dev/drive_upload_worker.py via systemd.')
+        print('Use the website to enable new scan backups. Run scripts/drive_upload_worker.py via systemd.')
     return 0
 
 if __name__ == '__main__':

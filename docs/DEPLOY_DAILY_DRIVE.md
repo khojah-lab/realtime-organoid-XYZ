@@ -15,8 +15,8 @@ brief service restart window is available. Do not change AUTO_SCAN_ENABLED.
 
 ## 1. Transfer only Drive files
 
-The delivery ZIP contains services/drive_backup.py, dev/backup_drive.py,
-dev/authorize_drive.py and documentation; no credentials, photos, config.py,
+The delivery ZIP contains services/drive_backup.py, scripts/backup_drive.py,
+scripts/authorize_drive.py and documentation; no credentials, photos, config.py,
 server.py, camera code or motor code. Extract it into a NEW staging directory on
 the Pi. Preserve copies of the three existing files before replacing them. Keep
 the automatic Drive flag false. Existing running Python processes retain the old
@@ -63,7 +63,7 @@ XYZ_DRIVE_FOLDER_ID=1ZIO_pjMMXZ1M5lLLFCAXVSh92ZX_CRiK \
 XYZ_DRIVE_EXPECTED_EMAIL=khojahlab@gmail.com \
 XYZ_DRIVE_START_AT='PASTE_FIXED_TIMESTAMP_HERE' \
 XYZ_DRIVE_TOKEN_FILE=/home/khojahlab/SpringXYZ/drive_token.json \
-./venv/bin/python dev/backup_drive.py --check
+./venv/bin/python scripts/backup_drive.py --check
 ```
 
 If it fails, leave Drive disabled. Do not share the token or run authorization
