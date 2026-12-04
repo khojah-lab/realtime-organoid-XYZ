@@ -69,7 +69,7 @@ def get_client():
     client = getattr(_client_local, "client", None)
     if client is None:
         if not DRIVE_TOKEN_FILE.is_file():
-            raise RuntimeError("Drive token missing; run dev/authorize_drive.py.")
+            raise RuntimeError("Drive token missing; run scripts/authorize_drive.py.")
         from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
         from google_auth_httplib2 import AuthorizedHttp

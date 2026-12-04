@@ -8,7 +8,7 @@ Lab drive: https://drive.google.com/drive/folders/1pTi2H-WdkrL60x7fensSTAS5a-E9s
 
 This branch adds an optional, independent Google Drive backup of local captures.
 The original AWS uploader and image browser remain unchanged.
-See [GOOGLE_DRIVE_BACKUP.md](GOOGLE_DRIVE_BACKUP.md) for setup and verification.
+See [docs/GOOGLE_DRIVE_BACKUP.md](docs/GOOGLE_DRIVE_BACKUP.md) for setup and verification.
 
 ### 0. Connect to Tailscale
 Go to https://tailscale.com/download, and follow the instructions for your respective OS. When prompted to sign in, use the `khojahlab@gmail.com` credentials. Do not use your own credentials on Tailscale. Once you are connected, you should see your device on the admin console.
@@ -127,6 +127,11 @@ realtime-organoid-XYZ/
 │   ├── run_server.py          # Launches server.py with simulated camera, GPIO, and motor HATs
 │   ├── seed_images.py         # Generates sample scan images for local testing
 │   └── fakes/                 # Mock RPi.GPIO, picamera2, and adafruit_motorkit modules
+├── scripts/                   # Production workers (systemd) and Drive backup/auth utilities
+│   ├── aws_upload_worker.py
+│   ├── drive_upload_worker.py
+│   ├── backup_drive.py        # Diagnostics only (--check)
+│   └── authorize_drive.py
 ├── templates/
 │   └── main.html              # Web dashboard UI
 └── timing_data/               # Telemetry test suite & HTML performance report generators

@@ -70,7 +70,7 @@ Do not just pull and restart: the upload loops have moved to TWO services.
 Back up Pi-local changes and merge the feature branch, including retaining its
 AUTO_SCAN_ENABLED support. Do not overwrite calibration/hardware settings.
 Do not run legacy backup_once/start_drive_backup or old upload scripts concurrently.
-The old dev/backup_drive.py is now diagnostics only; --check does not upload.
+The old scripts/backup_drive.py is now diagnostics only; --check does not upload.
 Old XYZ_DRIVE_BACKUP_ENABLED/START_AT flags do not control the new Drive admission;
 use the website. The new DB defaults to OFF and retains its state on restart.
 
