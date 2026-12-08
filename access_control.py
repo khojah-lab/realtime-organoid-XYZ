@@ -65,11 +65,11 @@ THUMBNAIL_OR_LOGIN_ENDPOINTS = frozenset({
 # Everything else under these is login-only: full-resolution tiles, downloads
 # and zips, the analysis plot, the standalone explorer page, and storage details.
 LOGIN_ENDPOINTS = frozenset({"drive_storage.status"})
-LOGIN_BLUEPRINTS = frozenset({"captures", "explorer", "bead_plot"})
+LOGIN_BLUEPRINTS = frozenset({"captures", "explorer", "bead_plot", "drive_library"})
 
 # POSTs that work without a login (to log in) or only need one (to take or release control).
 ANONYMOUS_POST_ENDPOINTS = frozenset({"access.login", "access.logout"})
-LOGIN_POST_ENDPOINTS = frozenset({"access.acquire", "access.release"})
+LOGIN_POST_ENDPOINTS = frozenset({"drive_library.bundle", "manual_capture.manual_zip", "access.acquire", "access.release"})
 
 
 class Access(enum.Enum):

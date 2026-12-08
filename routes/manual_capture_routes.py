@@ -10,6 +10,12 @@ captures stored locally under `IMAGE_DIR / "manual"`.
 from __future__ import annotations
 
 import datetime
+import io
+import tempfile
+import zipfile
+import numpy as np
+from flask import session, current_app
+from services import manual_archive as archive
 import json
 import os
 import re
@@ -119,7 +125,16 @@ def create_manual_capture_blueprint(
         body = request.get_json(silent=True) or {}
         label = _sanitize_label(body.get("label"))
 
+        def snapshot():
+            try:
+                return get_nav().get_public_state()
+            except Exception:
+                return None
+
+        before = snapshot()
         frame = get_frame()
+        after = snapshot()
+        well = archive.resolve(before, after)
         if frame is None:
             log_event("CAPTURE_MANUAL_ERROR Camera frame unavailable")
             return jsonify({"error": "Camera frame unavailable. Check camera connection."}), 503
@@ -163,7 +178,8 @@ def create_manual_capture_blueprint(
         entry_meta = {
             "timestamp": now.strftime("%Y-%m-%d %H:%M:%S"),
             "label": label,
-            "position": position,
+            "position": after["current_position"] if after else position,
+            "well": well,
         }
         with meta_lock:
             all_meta = _read_metadata()
@@ -174,52 +190,132 @@ def create_manual_capture_blueprint(
                 pass
 
         capture_info = _describe(name, len(jpeg_bytes), entry_meta)
+        capture_info["well"] = well
+        capture_info["backup"] = "Local only: check stage position"
+        if well:
+            try:
+                from services import storage_manager as manager, drive_backup as drive
+                with manager.connect() as db:
+                    mode = db.execute("SELECT mode FROM settings WHERE id=1").fetchone()[0]
+                if mode in ("drive", "both") and drive.DRIVE_FOLDER_ID:
+                    job = dict(well=well, destination=drive.DRIVE_FOLDER_ID)
+                    _atomic_write_bytes(root_dir / ".drive_pending" / (name + ".json"),
+                                        json.dumps(job).encode())
+                    capture_info["backup"] = "Drive queued: " + well
+                else:
+                    capture_info["backup"] = "Local only: Drive disabled"
+            except Exception:
+                current_app.logger.exception("Manual Drive enqueue failed")
+                capture_info["backup"] = "Local only: Drive queue unavailable"
         label_suffix = f" ({label})" if label else ""
         log_event(f"CAPTURE_MANUAL       {name}{label_suffix}")
         emit_socket_event("manual_capture_taken", {"capture": capture_info})
         return jsonify({"capture": capture_info}), 201
 
-    @blueprint.route("/manual_captures", methods=["GET"])
-    def list_manual_captures():
-        """List the most recent manual captures, newest first."""
-        try:
-            limit = int(request.args.get("limit", DEFAULT_LIST_LIMIT))
-        except (TypeError, ValueError):
-            limit = DEFAULT_LIST_LIMIT
-        limit = max(1, min(limit, MAX_LIST_LIMIT))
+    def signed_in():
+        return bool(session.get("authed") and session.get("sid"))
 
+    def local_names():
         if not root_dir.is_dir():
-            return jsonify({"captures": []})
+            return []
+        return sorted((p.name for p in root_dir.glob("manual_*.jpg")
+                       if p.is_file() and not p.is_symlink() and archive.day_of(p.name)), reverse=True)
 
-        with meta_lock:
-            all_meta = _read_metadata()
-
-        names = [
-            entry.name
-            for entry in root_dir.iterdir()
-            if entry.is_file() and MANUAL_CAPTURE_NAME.match(entry.name)
-        ]
-        # Filenames encode YYYYMMDD_HHMMSS_mmm so reverse lexicographical order is newest first
-        names.sort(reverse=True)
-
-        captures = []
-        for name in names[:limit]:
-            path = root_dir / name
+    @blueprint.get("/manual_captures")
+    def list_manual_captures():
+        names = local_names()
+        cloud, warning = {}, None
+        day = request.args.get("date")
+        if day is None:
+            limit = request.args.get("limit", DEFAULT_LIST_LIMIT, type=int)
+            names = names[:max(1, min(limit, MAX_LIST_LIMIT))]
+        else:
+            if day == "latest":
+                day = archive.day_of(names[0]) if names else datetime.datetime.now(LA_TZ).date().isoformat()
             try:
-                size = path.stat().st_size
+                day = datetime.date.fromisoformat(day).isoformat()
+            except ValueError:
+                return jsonify(error="Invalid date"), 400
+            names = [n for n in names if archive.day_of(n) == day]
+            if request.args.get("drive") == "1":
+                if not signed_in():
+                    return jsonify(error="Sign in for Drive"), 401
+                try:
+                    cloud = archive.remote(day)
+                except Exception:
+                    current_app.logger.exception("Manual Drive lookup failed")
+                    warning = "Drive unavailable. Showing local photos only."
+        with meta_lock:
+            meta = _read_metadata()
+        captures = []
+        for name in sorted(set(names).union(cloud), reverse=True):
+            try:
+                size = (root_dir / name).stat().st_size
+                source = "Local"
             except OSError:
-                continue
-            captures.append(_describe(name, size, all_meta.get(name)))
+                if name not in cloud:
+                    continue
+                size = int(cloud[name]["size"])
+                source = "Drive"
+            item = _describe(name, size, meta.get(name))
+            if source == "Drive":
+                item["url"] += "?drive=1"
+                item["thumb_url"] += "&drive=1"
+            item["source"] = source
+            captures.append(item)
+        return jsonify(captures=captures, date=day, warning=warning)
 
-        return jsonify({"captures": captures})
+    @blueprint.post("/manual_captures/zip")
+    def manual_zip():
+        if not signed_in():
+            return jsonify(error="Sign in to download"), 401
+        body = request.get_json(silent=True)
+        names = body.get("names") if isinstance(body, dict) else None
+        if not isinstance(names, list) or not 1 <= len(names) <= 500 or not all(
+                isinstance(n, str) and archive.day_of(n) for n in names):
+            return jsonify(error="Select 1–500 photos"), 400
+        output = tempfile.SpooledTemporaryFile(max_size=4*1024*1024)
+        try:
+            with zipfile.ZipFile(output, "w") as z:
+                for name in dict.fromkeys(names):
+                    path = root_dir / name
+                    data = path.read_bytes() if path.is_file() and not path.is_symlink() else archive.fetch(name)
+                    if output.tell() + len(data) > 256*1024*1024:
+                        raise OverflowError
+                    z.writestr(name, data)
+            output.seek(0)
+            return send_file(output, mimetype="application/zip", as_attachment=True, download_name="manual.zip")
+        except OverflowError:
+            output.close()
+            return jsonify(error="Over 256 MB. Select fewer photos."), 413
+        except Exception:
+            output.close()
+            current_app.logger.exception("Manual ZIP unavailable")
+            return jsonify(error="Could not retrieve all photos. Refresh and retry."), 502
 
     @blueprint.route("/manual_captures/image/<name>", methods=["GET"])
     def manual_capture_image(name: str):
         """Serve a manual capture JPEG (full, cached thumbnail, or download)."""
-        if not MANUAL_CAPTURE_NAME.match(name):
+        if not archive.day_of(name):
             return jsonify({"error": "No such manual capture"}), 404
 
         path = root_dir / name
+        if path.is_symlink():
+            return jsonify(error="Invalid photo"), 404
+        if not path.is_file() and signed_in() and request.args.get("drive") == "1":
+            try:
+                data = archive.fetch(name)
+                if request.args.get("thumb") and not request.args.get("download"):
+                    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                    height = max(1, int(frame.shape[0] * THUMBNAIL_WIDTH / frame.shape[1]))
+                    data = cv2.imencode(".jpg", cv2.resize(frame, (THUMBNAIL_WIDTH, height)))[1].tobytes()
+                return send_file(io.BytesIO(data), mimetype="image/jpeg", download_name=name,
+                                 as_attachment=bool(request.args.get("download")))
+            except FileNotFoundError:
+                return jsonify(error="Photo missing"), 404
+            except Exception:
+                current_app.logger.exception("Manual Drive image unavailable")
+                return jsonify(error="Drive image unavailable"), 502
         if not path.is_file():
             return jsonify({"error": "No such manual capture"}), 404
 

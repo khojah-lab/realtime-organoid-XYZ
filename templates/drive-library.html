@@ -1,0 +1,27 @@
+<section hidden class="bottom-tab-panel" data-panel="library" id="dl">
+  <header><h2>Image Library</h2><span>Google Drive · Los Angeles time</span><button id="dl-refresh">↻ Refresh</button></header>
+  <div class="dl-layout">
+    <aside>
+      <div class="dl-line"><button id="dl-prev-month" aria-label="Previous month">‹</button><b id="dl-month"></b><button id="dl-next-month" aria-label="Next month">›</button></div>
+      <div id="dl-calendar"></div>
+      <div class="dl-key"><i class="manual"></i> Manual <i class="auto"></i> Auto Scan</div>
+      <label>Well<select id="dl-well"><option value="">All wells</option></select></label>
+      <details open><summary>Download a time range</summary>
+        <label>From<input type="datetime-local" id="dl-from"></label>
+        <label>To<input type="datetime-local" id="dl-to"></label>
+        <small>Uses current filters · Up to 500 photos, 256 MB</small>
+        <button id="dl-range">Download range</button>
+      </details>
+    </aside>
+    <div class="dl-main">
+      <div id="dl-types"><button data-kind="">All photos</button><button data-kind="manual">Manual</button><button data-kind="auto">Auto Scan</button></div>
+      <div class="dl-line dl-nav"><button id="dl-prev" aria-label="Previous available date">‹</button><b id="dl-date"></b><button id="dl-next" aria-label="Next available date">›</button><button id="dl-latest">Latest</button></div>
+      <div id="dl-status" role="status"></div>
+      <div id="dl-gallery"></div>
+      <footer><button id="dl-all">Select all shown</button><button id="dl-clear">Clear</button><span id="dl-count"></span><button id="dl-save">Download selected</button></footer>
+    </div>
+  </div>
+  <dialog id="dl-view"><div class="dl-line"><button id="dl-older" aria-label="Previous image">‹</button><b id="dl-title"></b><button id="dl-newer" aria-label="Next image">›</button><button id="dl-close" aria-label="Close">×</button></div>
+    <img alt="Full image" id="dl-full"><div class="dl-line"><span id="dl-name"></span><a id="dl-download" download>Download original</a></div>
+  </dialog>
+</section>

@@ -35,6 +35,11 @@ def main():
         threading.Thread(target=upkeep,daemon=True).start()
         from services.storage_worker import run
         def legacy():
+            from services.manual_archive import drain
+            try:
+                drain(Path(drive.IMAGE_DIR) / "manual")
+            except Exception:
+                logging.exception("Manual Drive retry pending")
             spool.recover()
             # Legacy queue drains without enrolling any historical originals.
             for _ in range(20):

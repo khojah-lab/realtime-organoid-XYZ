@@ -13,6 +13,7 @@
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.3/jquery.min.js"></script>
 <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
 <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
+<link rel="stylesheet" href="/static/css/drive-library.css">
 </head>
 {% set authed = session.get('authed') and session.get('sid') %}
 <body data-authed="{{ 1 if authed else 0 }}">
@@ -220,6 +221,7 @@
         <div class="bottom-tab-bar" role="tablist" aria-label="Dashboard tools">
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="capture">📷 Photo Capture</button>
             {% if authed %}
+            <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="library">Image Library</button>
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
             {% endif %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="log">📜 Log</button>
@@ -230,6 +232,7 @@
         </div>
 
         {% if authed %}
+        {% include 'drive-library.html' %}
         {% include 'bead_plot.html' %}
         {% endif %}
         <!-- TAB 1: PHOTO CAPTURE (Manual Gallery + Image Browser) -->
@@ -242,6 +245,17 @@
                     <button type="button" id="btn-manual-refresh" class="manual-refresh-btn">Refresh</button>
                 </div>
 
+                <div class="manual-capture-bar" style="margin:12px 0;flex-wrap:wrap">
+                    <strong>Photo calendar</strong>
+                    <button type="button" id="mc-back" aria-label="Previous day">◀</button>
+                    <input id="mc-day" type="date" aria-label="Capture date (Los Angeles)">
+                    <button type="button" id="mc-forward" aria-label="Next day">▶</button>
+                    <button type="button" id="mc-latest" title="Latest local photo">Latest</button>
+                    <label class="login-only"><input id="mc-drive" type="checkbox"> Include Google Drive</label>
+                    <small>Los Angeles time</small>
+                </div>
+                <div id="mc-message" role="status"></div>
+                <div id="mc-times" style="display:flex;gap:5px;flex-wrap:wrap;max-height:110px;overflow:auto"></div>
                 <div id="manual-capture-viewer" class="manual-capture-viewer" hidden>
                     <div class="manual-capture-viewer-bar">
                         <button type="button" id="manual-prev-btn" title="Newer image">&#9664;</button>
@@ -252,8 +266,21 @@
                     <img id="manual-preview-img" alt="Selected manual capture">
                 </div>
 
-                <div id="manual-capture-empty" class="manual-capture-muted" style="margin-top:6px;">No manual pictures taken yet.</div>
+                <div id="manual-capture-empty" class="manual-capture-muted" style="margin-top:6px;">No manual photos on this date.</div>
                 <div id="manual-capture-grid" class="manual-capture-grid"></div>
+                <div class="login-only">
+                    <div class="manual-capture-bar" style="margin-top:10px;flex-wrap:wrap">
+                        <button type="button" id="mc-all">Select all shown</button>
+                        <button type="button" id="mc-clear">Clear</button>
+                        <button type="button" id="mc-zip" disabled>Download selected</button>
+                    </div>
+                    <div class="manual-capture-bar" style="margin-top:12px;flex-wrap:wrap">
+                        <strong>Download a time range</strong>
+                        <label>From <input type="datetime-local" id="mc-from"></label>
+                        <label>To <input type="datetime-local" id="mc-to"></label>
+                        <button type="button" id="mc-range">Download range</button>
+                    </div>
+                </div>
             </section>
 
             <div id="capture-browser" class="capture-browser-flat">
@@ -461,6 +488,7 @@
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/explorer-tab.js') }}"></script>
 {% if authed %}
+<script src="/static/js/drive-library.js"></script>
 <script src="{{ url_for('static', filename='js/bead-plot.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
