@@ -191,22 +191,11 @@ def create_manual_capture_blueprint(
 
         capture_info = _describe(name, len(jpeg_bytes), entry_meta)
         capture_info["well"] = well
-        capture_info["backup"] = "Local only: check stage position"
-        if well:
-            try:
-                from services import storage_manager as manager, drive_backup as drive
-                with manager.connect() as db:
-                    mode = db.execute("SELECT mode FROM settings WHERE id=1").fetchone()[0]
-                if mode in ("drive", "both") and drive.DRIVE_FOLDER_ID:
-                    job = dict(well=well, destination=drive.DRIVE_FOLDER_ID)
-                    _atomic_write_bytes(root_dir / ".drive_pending" / (name + ".json"),
-                                        json.dumps(job).encode())
-                    capture_info["backup"] = "Drive queued: " + well
-                else:
-                    capture_info["backup"] = "Local only: Drive disabled"
-            except Exception:
-                current_app.logger.exception("Manual Drive enqueue failed")
-                capture_info["backup"] = "Local only: Drive queue unavailable"
+        try:
+            capture_info["backup"] = queue_photo(name, drive_settings())
+        except Exception:
+            current_app.logger.exception("Manual Drive enqueue failed")
+            capture_info["backup"] = "Local only: Drive queue unavailable"
         label_suffix = f" ({label})" if label else ""
         log_event(f"CAPTURE_MANUAL       {name}{label_suffix}")
         emit_socket_event("manual_capture_taken", {"capture": capture_info})
@@ -214,6 +203,43 @@ def create_manual_capture_blueprint(
 
     def signed_in():
         return bool(session.get("authed") and session.get("sid"))
+
+    def drive_settings():
+        from services import storage_manager as manager, drive_backup as drive
+        with manager.connect() as db:
+            mode = db.execute("SELECT mode FROM settings WHERE id=1").fetchone()[0]
+            paused = db.execute("SELECT paused FROM workers WHERE provider='drive'").fetchone()[0]
+        return (drive.DRIVE_FOLDER_ID if mode in ("drive", "both") else None, paused)
+
+    def queue_photo(name, settings):
+        destination, paused = settings
+        if not destination:
+            return "Local only: enable Drive or Both in Storage"
+        job = dict(destination=destination)
+        pending = root_dir / ".drive_pending" / (name + ".json")
+        if not pending.exists():
+            _atomic_write_bytes(pending, json.dumps(job).encode())
+        return ("Drive paused, queued: " if paused else "Drive queued: ") + archive.day_of(name) + "/manual"
+
+    @blueprint.post("/manual_captures/backup")
+    def retry_backup():
+        # The application's default POST policy requires login and control.
+        if not signed_in():
+            return jsonify(error="Log in first"), 401
+        body = request.get_json(silent=True)
+        names = body.get("names") if isinstance(body, dict) else None
+        if not isinstance(names, list) or not 1 <= len(names) <= 500:
+            return jsonify(error="Select 1–500 local photos"), 400
+        if not all(isinstance(n, str) and archive.day_of(n) and
+                   (root_dir / n).is_file() and not (root_dir / n).is_symlink() for n in names):
+            return jsonify(error="Select local photos only"), 400
+        settings = drive_settings()
+        if not settings[0]:
+            return jsonify(error="Choose Drive or Both in Storage first."), 409
+        with meta_lock:
+            for name in dict.fromkeys(names):
+                queue_photo(name, settings)
+        return jsonify(queued=len(set(names)), paused=bool(settings[1]))
 
     def local_names():
         if not root_dir.is_dir():
@@ -262,6 +288,13 @@ def create_manual_capture_blueprint(
                 item["url"] += "?drive=1"
                 item["thumb_url"] += "&drive=1"
             item["source"] = source
+            if source == "Local":
+                if (root_dir / ".drive_pending" / (name + ".json")).is_file():
+                    item["backup"] = "Drive pending"
+                elif (root_dir / ".drive_verified" / (name + ".json")).is_file():
+                    item["backup"] = "Drive verified"
+                elif name in cloud:
+                    item["backup"] = "On Drive"
             captures.append(item)
         return jsonify(captures=captures, date=day, warning=warning)
 

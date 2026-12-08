@@ -32,6 +32,51 @@ class Calendar(unittest.TestCase):
         with self.c.session_transaction() as session:
             session.update(authed=True, sid="test")
 
+    def test_outside_well_and_retry(self):
+        import json
+        from unittest.mock import Mock
+        from services import drive_backup as drive
+        nav = Mock()
+        nav.get_public_state.return_value = dict(
+            current_position=dict(x=1800,y=0,z=193), in_motion=False, position_uncertain=False,
+            geometry=dict(well_radius_steps=1700), bookmarks=dict(bottom_left=[0,0],bottom_middle=[4000,0]))
+        app = Flask(__name__)
+        app.secret_key = "test"
+        app.register_blueprint(create_manual_capture_blueprint(self.root,
+            frame_provider=lambda: np.zeros((8,8,3),np.uint8), navigator_provider=lambda:nav))
+        self.c = app.test_client()
+        self.login()
+        self.assertIs(required_access("manual_capture.retry_backup","POST"),Access.CONTROL)
+        with patch("services.storage_manager.connect") as db, patch.object(drive,"DRIVE_FOLDER_ID","lab"):
+            db.return_value.__enter__.return_value.execute.return_value.fetchone.side_effect = [
+                ("drive",),(0,),("drive",),(0,),("both",),(0,),("aws",),(0,)]
+            row=self.c.post("/manual_capture",json={}).json["capture"]
+            self.assertIn("/manual",row["backup"])
+            nav.get_public_state.return_value["current_position"]["x"] = 0
+            inside=self.c.post("/manual_capture",json={}).json["capture"]
+            self.assertEqual(inside["well"],"bottom_left")
+            self.assertIn("/manual",inside["backup"])
+            pending=self.root/".drive_pending"
+            self.assertEqual(json.loads((pending/(row["name"]+".json")).read_text()),{"destination":"lab"})
+            names=self.names[:4]
+            api="/manual_captures/backup"
+            self.assertEqual(self.c.post(api,json={"names":["../bad"]}).status_code,400)
+            self.assertEqual(self.c.post(api,json={"names":names}).json["queued"],4)
+            self.assertEqual(self.c.post(api,json={"names":names}).status_code,409)
+            # A queued job from a previous deployment must also use the flat folder.
+            (pending/(names[0]+".json")).write_text(json.dumps(dict(destination="lab",well="top_right")))
+            with patch.object(drive,"validate_destination"), patch.object(drive,"ensure_folder",side_effect=lambda p,n:p+"/"+n), patch.object(drive,"upload_one",return_value="id") as upload:
+                archive.drain(self.root)
+                self.assertEqual(upload.call_count,6)
+                for call in upload.call_args_list:
+                    path,folder,_=call.args
+                    self.assertEqual(folder,"lab/"+archive.day_of(path.name)+"/manual")
+                    self.assertTrue(path.is_file())
+                self.assertEqual(len(list(pending.iterdir())),0)
+                self.assertEqual(len(list((self.root/".drive_verified").iterdir())),6)
+                archive.drain(self.root)
+                self.assertEqual(upload.call_count,6)
+
     def test_history(self):
         self.assertEqual(len(self.c.get("/manual_captures").json["captures"]),24)
         results = self.c.get("/manual_captures?date=2026-12-01").json["captures"]

@@ -1,4 +1,4 @@
-"""Manual archive: only read the configured lab root / YYYY-MM-DD / well / manual."""
+"""Write to YYYY-MM-DD/manual and also read legacy well/manual folders."""
 import datetime as dt
 import re
 from functools import lru_cache
@@ -105,17 +105,22 @@ def drain(root, day_filter=None, limit=10):
         count += 1
         try:
             data = json.loads(job.read_text())
-            well = data["well"]
+            data.pop("well", None)  # Older queued jobs included a well.
             path = root / name
-            if (data["destination"] != d.DRIVE_FOLDER_ID or well not in WELLS
+            if (data["destination"] != d.DRIVE_FOLDER_ID
                     or path.is_symlink() or not path.is_file()):
-                raise ValueError("Verify manual queue destination, well and file")
+                raise ValueError("Verify manual queue destination and file")
             if day not in folders:
                 d.validate_destination()
                 date_id = d.ensure_folder(d.DRIVE_FOLDER_ID, day)
-                folders[day] = {w: d.ensure_folder(d.ensure_folder(date_id, w), "manual")
-                                for w in WELLS}
-            d.upload_one(path, folders[day][well], d.checksum(path))
+                folders[day] = d.ensure_folder(date_id, "manual")
+            file_id = d.upload_one(path, folders[day], d.checksum(path))
+            receipts = root / ".drive_verified"
+            receipts.mkdir(exist_ok=True)
+            receipt = receipts / job.name
+            tmp = receipt.with_suffix(".tmp")
+            tmp.write_text(json.dumps(dict(data, file_id=file_id)))
+            tmp.replace(receipt)
             job.unlink()
         except Exception:
             logging.exception("Retaining manual upload job %s", name)

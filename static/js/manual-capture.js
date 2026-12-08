@@ -5,6 +5,7 @@
     var day = "latest", revision = 0, chosen = new Set();
     function drive() { return window.xyzLoggedIn && $("#mc-drive").prop("checked") ? 1 : 0; }
     function updateCount() {
+        $("#mc-backup").prop("disabled", !chosen.size);
         $("#mc-zip").prop("disabled", !chosen.size).text("Download selected (" + chosen.size + ")");
     }
     var manualCaptures = [];   // newest first
@@ -86,6 +87,7 @@
             "#" + (activeIndex + 1) + "/" + manualCaptures.length,
             item.time_display || item.timestamp || item.name
         ];
+        if (item.backup) parts.push(item.backup);
         if (item.label) parts.push(item.label);
         var posText = formatPosition(item.position);
         if (posText) parts.push(posText);
@@ -158,6 +160,21 @@
     $("#mc-drive").on("change",function(){loadManualCaptures(true);});
     $("#mc-all").on("click",function(){chosen = new Set(manualCaptures.map(function(c){return c.name;})); renderGrid();});
     $("#mc-clear").on("click",function(){chosen.clear(); renderGrid();});
+
+    $("#mc-backup").on("click", async function(){
+        const names = Array.from(chosen);
+        this.disabled = true;
+        try {
+            const res = await fetch("/manual_captures/backup", {
+                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({names})
+            });
+            const data = await res.json();
+            if (!res.ok) throw Error(data.error || "Upload queue unavailable");
+            setStatus(data.queued + " queued. " + (data.paused ? "Resume Drive in Storage." : "Refresh after upload to verify."), data.paused);
+            loadManualCaptures(true);
+        } catch(e) { setStatus(e.message, true); }
+        finally { updateCount(); }
+    });
 
     async function download(names) {
         if (!names.length || names.length>500) throw Error("Choose 1–500 photos per download.");
