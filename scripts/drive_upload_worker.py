@@ -34,16 +34,29 @@ def main():
                 time.sleep(60)
         threading.Thread(target=upkeep,daemon=True).start()
         from services.storage_worker import run
+        manual_folders = {}
+        manual_validated = {}
+        def urgent():
+            from services.manual_archive import drain, has_pending
+            manual_root = Path(drive.IMAGE_DIR) / "manual"
+            if not has_pending(manual_root):
+                return False
+            try:
+                uploaded = drain(manual_root, limit=1, folder_cache=manual_folders, validated_cache=manual_validated)
+                return uploaded > 0 and has_pending(manual_root)
+            except Exception:
+                logging.exception("Manual Drive upload retry pending")
+                return False
         def legacy():
             from services.manual_archive import drain
             try:
-                drain(Path(drive.IMAGE_DIR) / "manual")
+                drain(Path(drive.IMAGE_DIR) / "manual", folder_cache=manual_folders, validated_cache=manual_validated)
             except Exception:
                 logging.exception("Manual Drive retry pending")
             spool.recover()
             # Legacy queue drains without enrolling any historical originals.
             for _ in range(20):
                 if not spool.upload_one(upload): break
-        run('drive', legacy)
+        run('drive', legacy, urgent=urgent)
 
 if __name__=='__main__': main()

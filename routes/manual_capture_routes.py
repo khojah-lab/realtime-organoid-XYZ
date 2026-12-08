@@ -115,6 +115,7 @@ def create_manual_capture_blueprint(
             "bytes": int(stat_size),
             "label": info.get("label", ""),
             "position": pos,
+            "well": info.get("well"),
             "url": f"/manual_captures/image/{name}",
             "thumb_url": f"/manual_captures/image/{name}?thumb=1",
         }

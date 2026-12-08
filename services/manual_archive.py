@@ -88,18 +88,42 @@ def resolve(before, after):
     return matches[0] if len(matches) == 1 else None
 
 
-def drain(root, day_filter=None, limit=10):
-    import json
-    import logging
-    from services import drive_backup as d
-    folders = {}
-    count = 0
-    for job in sorted((root / ".drive_pending").glob("manual_*.jpg.json"),
-                      key=lambda f: f.stat().st_mtime):
+_retry_state: dict[str, tuple[int, float]] = {}
+
+
+def _ready_jobs(root, day_filter=None, respect_backoff=False):
+    import time
+    pending_dir = root / ".drive_pending"
+    if not pending_dir.is_dir():
+        return []
+    now = time.monotonic()
+    jobs = []
+    for job in sorted(pending_dir.glob("manual_*.jpg.json"), key=lambda f: f.stat().st_mtime):
         name = job.stem
         day = day_of(name)
         if not day or (day_filter and day != day_filter):
             continue
+        if respect_backoff:
+            _, next_try = _retry_state.get(name, (0, 0.0))
+            if next_try > now:
+                continue
+        jobs.append((job, name, day))
+    return jobs
+
+
+def has_pending(root, day_filter=None):
+    return bool(_ready_jobs(root, day_filter=day_filter, respect_backoff=True))
+
+
+def drain(root, day_filter=None, limit=10, folder_cache=None, validated_cache=None):
+    import json
+    import logging
+    import time
+    from services import drive_backup as d
+    folders = folder_cache if folder_cache is not None else {}
+    count = 0
+    uploaded = 0
+    for job, name, day in _ready_jobs(root, day_filter=day_filter, respect_backoff=folder_cache is not None):
         if count >= limit:
             break
         count += 1
@@ -110,11 +134,19 @@ def drain(root, day_filter=None, limit=10):
             if (data["destination"] != d.DRIVE_FOLDER_ID
                     or path.is_symlink() or not path.is_file()):
                 raise ValueError("Verify manual queue destination and file")
-            if day not in folders:
-                d.validate_destination()
+            cache_key = (d.DRIVE_FOLDER_ID, day)
+            if cache_key not in folders:
+                now = time.monotonic()
+                if (validated_cache is None
+                        or validated_cache.get("target") != d.DRIVE_FOLDER_ID
+                        or now - validated_cache.get("at", 0.0) >= 60):
+                    d.validate_destination()
+                    if validated_cache is not None:
+                        validated_cache["target"] = d.DRIVE_FOLDER_ID
+                        validated_cache["at"] = now
                 date_id = d.ensure_folder(d.DRIVE_FOLDER_ID, day)
-                folders[day] = d.ensure_folder(date_id, "manual")
-            file_id = d.upload_one(path, folders[day], d.checksum(path))
+                folders[cache_key] = d.ensure_folder(date_id, "manual")
+            file_id = d.upload_one(path, folders[cache_key], d.checksum(path))
             receipts = root / ".drive_verified"
             receipts.mkdir(exist_ok=True)
             receipt = receipts / job.name
@@ -122,7 +154,16 @@ def drain(root, day_filter=None, limit=10):
             tmp.write_text(json.dumps(dict(data, file_id=file_id)))
             tmp.replace(receipt)
             job.unlink()
+            _retry_state.pop(name, None)
+            uploaded += 1
         except Exception:
             logging.exception("Retaining manual upload job %s", name)
+            folders.pop((d.DRIVE_FOLDER_ID, day), None)
+            if validated_cache is not None:
+                validated_cache.clear()
+            attempts = _retry_state.get(name, (0, 0.0))[0] + 1
+            delay = min(300, 15 * (2 ** min(attempts - 1, 4)))
+            _retry_state[name] = (attempts, time.monotonic() + delay)
             if job.exists():
                 job.touch()
+    return uploaded

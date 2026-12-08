@@ -85,3 +85,39 @@ class DriveGallery(unittest.TestCase):
             with zipfile.ZipFile(io.BytesIO(r.data)) as z:
                 self.assertEqual(len(z.namelist()),2)
                 self.assertIsNone(z.testzip())
+
+    def test_selective_refresh_preserves_other_days_and_uses_local_shortcut(self):
+        import tempfile
+        self.login()
+        self.client.get("/drive-library/day/2026-12-01")
+        self.client.get("/drive-library/day/2026-12-03")
+        with patch.object(lib, "_load_day_from_drive", wraps=lib._load_day_from_drive) as loader:
+            self.client.get("/drive-library/dates?refresh=1&day=2026-12-03")
+            self.client.get("/drive-library/day/2026-12-01")
+            self.assertEqual(loader.call_count, 0)
+            self.client.get("/drive-library/day/2026-12-03")
+            self.assertEqual(loader.call_count, 1)
+            self.client.get("/drive-library/dates?refresh=1&all=1")
+            self.client.get("/drive-library/day/2026-12-01")
+            self.assertEqual(loader.call_count, 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manual_dir = Path(tmp) / "manual"
+            manual_dir.mkdir()
+            buf = io.BytesIO()
+            Image.new("RGB", (400, 400)).save(buf, "JPEG")
+            raw = buf.getvalue()
+            local_file = manual_dir / "manual_20261203_123400_001.jpg"
+            local_file.write_bytes(raw)
+            for row in self.rows:
+                if row["id"] == "2026-12-03b":
+                    row["size"] = len(raw)
+            lib._day.cache_clear()
+            with patch.object(lib, "IMAGE_DIR", Path(tmp)), \
+                 patch.object(lib, "_read", side_effect=AssertionError("should not read Drive")):
+                r = self.client.get("/drive-library/image/2026-12-03/2026-12-03b?thumb=1")
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(Image.open(io.BytesIO(r.data)).width, 288)
+                full = self.client.get("/drive-library/image/2026-12-03/2026-12-03b")
+                self.assertEqual(full.status_code, 200)
+                self.assertEqual(full.data, raw)

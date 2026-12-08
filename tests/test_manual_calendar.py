@@ -119,5 +119,33 @@ class Calendar(unittest.TestCase):
                 self.assertEqual(z.namelist(),self.names)
                 self.assertIsNone(z.testzip())
 
+    def test_urgent_drain_cache_and_backoff(self):
+        import json
+        from services import drive_backup as drive
+        pending = self.root / ".drive_pending"
+        pending.mkdir(exist_ok=True)
+        (pending / (self.names[0] + ".json")).write_text(json.dumps(dict(destination="lab")))
+        archive._retry_state.clear()
+        self.addCleanup(archive._retry_state.clear)
+        self.assertTrue(archive.has_pending(self.root))
+        folder_cache, validated_cache = {}, {}
+        with patch.object(drive, "DRIVE_FOLDER_ID", "lab"), \
+             patch.object(drive, "validate_destination") as validate, \
+             patch.object(drive, "ensure_folder", side_effect=lambda p, n: p + "/" + n) as ensure:
+            with patch.object(drive, "upload_one", side_effect=RuntimeError("offline")):
+                self.assertEqual(archive.drain(self.root, limit=1, folder_cache=folder_cache, validated_cache=validated_cache), 0)
+            # Failed job enters backoff so has_pending is False immediately after failure
+            self.assertFalse(archive.has_pending(self.root))
+            archive._retry_state.clear()
+            (pending / (self.names[1] + ".json")).write_text(json.dumps(dict(destination="lab")))
+            self.assertTrue(archive.has_pending(self.root))
+            with patch.object(drive, "upload_one", return_value="id"):
+                self.assertEqual(archive.drain(self.root, limit=1, folder_cache=folder_cache, validated_cache=validated_cache), 1)
+                self.assertTrue(archive.has_pending(self.root))
+                self.assertEqual(archive.drain(self.root, limit=1, folder_cache=folder_cache, validated_cache=validated_cache), 1)
+            self.assertEqual(validate.call_count, 2)  # once on failed attempt (cleared), once on first success (reused on 2nd)
+            self.assertEqual(ensure.call_count, 4)    # 2 calls on failed attempt, 2 calls on first success, 0 on second
+            self.assertFalse(archive.has_pending(self.root))
+
 if __name__ == "__main__":
     unittest.main()

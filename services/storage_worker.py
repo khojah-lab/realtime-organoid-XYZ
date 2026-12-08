@@ -4,7 +4,7 @@ import threading
 import time
 from services import storage_manager as manager
 
-def run(provider, legacy):
+def run(provider, legacy, urgent=None):
     def upkeep():
         while True:
             try:
@@ -22,6 +22,11 @@ def run(provider, legacy):
     while True:
         try:
             manager.cleanup(provider)
+            if urgent is not None:
+                with manager.connect() as db:
+                    paused=db.execute('SELECT paused FROM workers WHERE provider=?',(provider,)).fetchone()[0]
+                if not paused and urgent():
+                    continue
             if time.monotonic()-last_legacy>=60:
                 with manager.connect() as db:
                     paused=db.execute('SELECT paused FROM workers WHERE provider=?',(provider,)).fetchone()[0]
