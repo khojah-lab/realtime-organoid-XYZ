@@ -291,7 +291,7 @@ body {
 #access-message:empty { display: none; }
 
 /* Room for the floating badge */
-.page-shell { padding-top: 54px; }
+.page-shell { --access-bar-space: 54px; padding-top: var(--access-bar-space); }
 
 @media (max-width: 600px) {
     #access-bar { flex-wrap: wrap; justify-content: center; border-radius: 18px; white-space: normal; }

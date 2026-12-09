@@ -56,7 +56,7 @@
 
         <!-- LEFT 40%: LIVE FEED (wrapped in .panel, no title) + MOTION CONTROLS -->
         <div class="panel left-panel">
-            <img id="camera_feed" src="/video">
+            <div class="feed-frame"><img id="camera_feed" src="/video" alt="Live microscope view"></div>
             <div id="stream_status"></div>
 
             <div id="scan-lock-notice">
@@ -150,55 +150,54 @@
                 <span id="nav-set-status" role="status"></span>
             </div>
 
-        </div>
-    </div>
+            <!-- 6-WELL SCAN & LANDMARK VERIFICATION (flat) -->
+            <div id="scan_box" class="needs-control">
+                <section aria-label="Scan controls">
+                    <div class="scan-actions-row" role="group" aria-label="Scan actions">
+                        <button class="scannowbutton" id="scannowbtn" type="button">▶ Scan 6 wells once</button>
+                        <div class="auto-scan-controls">
+                            <button id="schedule-start" type="submit" form="scan-schedule-form" disabled>▶ Auto Scan</button>
+                            <label>Every <input id="scan-interval" form="scan-schedule-form" required type="number" name="interval" min="1" max="1440" value="60" disabled> min</label>
+                        </div>
+                        <button class="stop-scan-btn" id="btn-stop-scan" type="button" disabled>■ Stop Scan</button>
 
-    <!-- 6-WELL SCAN & LANDMARK VERIFICATION (flat) -->
-    <div id="scan_box" class="needs-control">
-        <section aria-label="Scan controls">
-            <div class="scan-actions-row" role="group" aria-label="Scan actions">
-                <button class="scannowbutton" id="scannowbtn" type="button">▶ Scan 6 wells once</button>
-                <div class="auto-scan-controls">
-                    <button id="schedule-start" type="submit" form="scan-schedule-form" disabled>▶ Auto Scan</button>
-                    <label>Every <input id="scan-interval" form="scan-schedule-form" required type="number" name="interval" min="1" max="1440" value="60" disabled> min</label>
+                    </div>
+                    <div role="status"><strong id="scan-mode-status">Loading scan status…</strong> <span id="scan_progress"></span></div>
+                    <span class="scan-meta-inline">Last manual scan: <span id="scan_last">Loading…</span></span>
+                </section>
+                <section class="scan-schedule" aria-label="Automatic scan schedule">
+                    <form id="scan-schedule-form">
+                        <fieldset disabled>
+                            <details class="schedule-settings">
+                                <summary>Schedule settings <small>Pacific Time</small></summary>
+                                <div class="schedule-choice"><label>Start <select name="start_mode"><option value="default">Now</option><option value="scheduled">Scheduled time</option></select></label>
+                                    <input type="datetime-local" name="start_at" aria-label="Start date and time" hidden></div>
+                                <div class="schedule-choice"><label>End <select name="end_mode"><option value="default">Until manually stopped</option><option value="scheduled">Scheduled time</option></select></label>
+                                    <input type="datetime-local" name="end_at" aria-label="End date and time" hidden></div>
+                                <small>Busy slots are skipped. A scan in progress finishes at the scheduled end.</small>
+                            </details>
+                        </fieldset>
+                    </form>
+                    <details class="schedule-card"><summary>Schedule summary</summary><p id="schedule-summary"></p></details>
+                    <div id="schedule-active" hidden><strong>Automatic scanning enabled</strong>
+                        <p id="schedule-next" hidden>Next automatic scan: <time id="schedule-next-time"></time> <span id="schedule-remaining"></span></p>
+                    </div>
+                    <div class="scan-meta-inline" id="schedule-counts" hidden></div>
+                    <div id="scheduled-progress" role="status"></div>
+                    <span id="schedule-feedback" role="status"></span>
+                    <div class="scan-meta-inline">Last scheduled scan: <span id="scheduled-scan-last">Loading…</span></div>
+                </section>
+
+                <!-- Post-Scan (0, 0) Landmark Verification Prompt -->
+                <div id="scan-verify-banner">
+                    <div id="scan-verify-text">
+                        Returned to (0, 0) `bottom_left` landmark. Is the landmark centered in the live stream?
+                    </div>
+                    <button type="button" id="btn-verify-skip">Skip</button>
+                    <button type="button" id="btn-verify-yes">✔ Yes, Centered</button>
+                    <button type="button" id="btn-verify-no">⚠ Drift Detected — Jog &amp; Re-Zero</button>
                 </div>
-                <button class="stop-scan-btn" id="btn-stop-scan" type="button" disabled>■ Stop Scan</button>
-
             </div>
-            <div role="status"><strong id="scan-mode-status">Loading scan status…</strong> <span id="scan_progress"></span></div>
-            <span class="scan-meta-inline">Last manual scan: <span id="scan_last">Loading…</span></span>
-        </section>
-        <section class="scan-schedule" aria-label="Automatic scan schedule">
-            <form id="scan-schedule-form">
-                <fieldset disabled>
-                    <details class="schedule-settings">
-                        <summary>Schedule settings <small>Pacific Time</small></summary>
-                        <div class="schedule-choice"><label>Start <select name="start_mode"><option value="default">Now</option><option value="scheduled">Scheduled time</option></select></label>
-                            <input type="datetime-local" name="start_at" aria-label="Start date and time" hidden></div>
-                        <div class="schedule-choice"><label>End <select name="end_mode"><option value="default">Until manually stopped</option><option value="scheduled">Scheduled time</option></select></label>
-                            <input type="datetime-local" name="end_at" aria-label="End date and time" hidden></div>
-                        <small>Busy slots are skipped. A scan in progress finishes at the scheduled end.</small>
-                    </details>
-                </fieldset>
-            </form>
-            <details class="schedule-card"><summary>Schedule summary</summary><p id="schedule-summary"></p></details>
-            <div id="schedule-active" hidden><strong>Automatic scanning enabled</strong>
-                <p id="schedule-next" hidden>Next automatic scan: <time id="schedule-next-time"></time> <span id="schedule-remaining"></span></p>
-            </div>
-            <div class="scan-meta-inline" id="schedule-counts" hidden></div>
-            <div id="scheduled-progress" role="status"></div>
-            <span id="schedule-feedback" role="status"></span>
-            <div class="scan-meta-inline">Last scheduled scan: <span id="scheduled-scan-last">Loading…</span></div>
-        </section>
-
-        <!-- Post-Scan (0, 0) Landmark Verification Prompt -->
-        <div id="scan-verify-banner">
-            <div id="scan-verify-text">
-                Returned to (0, 0) `bottom_left` landmark. Is the landmark centered in the live stream?
-            </div>
-            <button type="button" id="btn-verify-skip">Skip</button>
-            <button type="button" id="btn-verify-yes">✔ Yes, Centered</button>
-            <button type="button" id="btn-verify-no">⚠ Drift Detected — Jog &amp; Re-Zero</button>
         </div>
     </div>
 

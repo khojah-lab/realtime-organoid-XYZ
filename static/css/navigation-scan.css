@@ -798,9 +798,25 @@
 
 .schedule-card > summary { cursor: pointer; color: #174b84; }
 @media (min-width: 961px) {
-    #scan_box {
-        margin-left: calc(40% + 9.6px); /* Match the right track after the 16px grid gap. */
+    .top-split { grid-template-rows: minmax(min-content, calc(100dvh - var(--access-bar-space) - 12px)); }
+    .top-split > .left-panel, .top-split > .col-flat {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
     }
+    .left-panel .feed-frame {
+        flex: 4 0 190px;
+        container-type: size;
+        display: grid;
+        place-items: center;
+    }
+    .feed-frame #camera_feed { width: min(100cqw, 100cqh); height: auto; object-fit: contain; }
+    .left-panel .controls-row { flex: 1 0 auto; align-content: center; }
+    .col-flat > .plate-map-stage { flex: 1 0 180px; }
+    .plate-map-stage #plate-map-container { position: absolute; inset: 0; }
+    .plate-map-stage .plate-map-svg { height: 100%; }
+    #scan_box .scan-schedule fieldset { margin: 0; padding: 0; }
+    #scan_box .schedule-settings { margin-top: 0; }
 }
 
 
