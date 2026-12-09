@@ -42,8 +42,10 @@ function updateAutomaticStop() {
 function renderScanStatus(msg) {
     automaticRunActive = msg.running && msg.source === "scheduled";
     updateAutomaticStop();
+    $("#schedule-counts").prop("hidden", !(automaticRunActive || savedSchedule?.enabled || msg.scheduled_completed || msg.scheduled_skipped))
+        .text("Completed: " + (msg.scheduled_completed || 0) + " · Skipped: " + (msg.scheduled_skipped || 0));
     $('#btn-stop-scan')
-        .prop('disabled', !msg.running || !!msg.stopping)
+        .prop('disabled', !msg.running || !!msg.stopping || automaticRunActive)
         .text(msg.stopping ? "Stopping..." : "■ Stop Scan");
     $("#scan_last").text(msg.last_manual_scan || "No scan recorded");
     $("#scheduled-scan-last").text(msg.last_scheduled_scan || "No scan recorded");
@@ -51,6 +53,7 @@ function renderScanStatus(msg) {
     var progress = msg.stopping ? "Stopping scan..." : msg.current_step || "";
     $("#scan_progress").text(msg.running && !automaticRunActive ? progress : "");
 
+    if (msg.running) $("#scan-verify-banner").hide();
     setScanRunning(!!msg.running);
     var modeLabel = msg.running ? "6-Well Scan" : "";
     $("#scheduled-progress").text(automaticRunActive ? modeLabel + " · " + progress : "");
@@ -80,6 +83,8 @@ socket.on('scan_verify_prompt', function(info) {
     );
     $("#scan-verify-banner").slideDown(150);
 });
+
+$("#btn-verify-skip").click(function() { $("#scan-verify-banner").hide(); });
 
 $("#btn-verify-yes").click(function() {
     $.post("/nav/verify_landmark", { centered: "true" });
@@ -116,38 +121,40 @@ var scheduleFeedback = $("#schedule-feedback");
 var savedSchedule;
 var scheduleFields = scheduleForm.elements;
 
-function displayScheduleDate(iso) {
-    return iso.split("-").reverse().join("/");
+function updateSummary() {
+    var values = {};
+    ["start", "end"].forEach(function(key) {
+        var scheduled = scheduleFields[key + "_mode"].value === "scheduled";
+        var field = scheduleFields[key + "_at"];
+        field.hidden = field.disabled = !scheduled;
+        field.required = scheduled;
+        values[key] = scheduled ? field.value.replace("T", " ") || "Choose date and time"
+            : (key === "start" ? "Immediately" : "Until manually stopped");
+    });
+    $("#schedule-summary").text("Starts: " + values.start + "\nRepeats: Every " +
+        scheduleFields.interval.value + " minutes\nEnds: " + values.end);
 }
 
 function renderSchedule(settings) {
     savedSchedule = settings;
     updateAutomaticStop();
     if (!settings.enabled) showNextScan(null);
-    var useWindow = settings.timing !== "interval" && (settings.enabled || settings.start_date ||
-        settings.end_date || settings.start !== "00:00" || settings.end !== "23:59");
-    scheduleFields.start_date.value = settings.start_date || "";
-    scheduleFields.end_date.value = settings.end_date || "";
-    scheduleFields.end_date.min = scheduleFields.start_date.value;
-    scheduleFields.start.value = useWindow && settings.wait_for_start !== false ? settings.start : "";
-    scheduleFields.end.value = useWindow ? settings.end : "";
-    scheduleFields.interval.value = settings.interval;
-    $("#schedule-mode").val(useWindow ? "window" : "now");
-    updateStartLabel();
     scheduleForm.hidden = settings.enabled;
     $("#schedule-active").prop("hidden", !settings.enabled);
-    $(scheduleForm).find("fieldset").prop("disabled", false);
-    if (settings.enabled) {
-        var overnight = settings.end < settings.start ? " the next day" : "";
-        var dates = settings.start_date ? " From " + displayScheduleDate(settings.start_date) : "";
-        if (settings.end_date) dates += " through " + displayScheduleDate(settings.end_date) + " inclusive";
-        var summary = "6-Well Scan runs every " + settings.interval + " min";
-        if (settings.timing !== "interval") {
-            summary += ", daily from " + settings.start + " to " + settings.end + overnight + " (Los Angeles time)";
-        }
-        $("#schedule-summary").text(summary + "." + (dates ? dates + "." : ""));
+    scheduleFields.interval.value = settings.interval;
+    ["start", "end"].forEach(function(key) {
+        scheduleFields[key + "_at"].value = settings[key + "_at"] || "";
+        scheduleFields[key + "_mode"].value = settings[key + "_at"] ? "scheduled" : "default";
+    });
+    updateSummary();
+    if (settings.enabled && settings.timing !== "interval") {
+        $("#schedule-summary").text("Daily: " + settings.start + " – " + settings.end +
+            " Pacific · Every " + settings.interval + " minutes" +
+            (settings.start_date ? " · From " + settings.start_date : "") +
+            (settings.end_date ? " through " + settings.end_date : ""));
     }
-    scheduleFeedback.text(settings.enabled ? "" : "Automatic scanning is off.");
+    $(scheduleForm).find("fieldset").prop("disabled", false);
+    scheduleFeedback.text("");
 }
 
 function submitSchedule(settings) {
@@ -159,57 +166,20 @@ function submitSchedule(settings) {
     }).always(function() { controls.prop("disabled", false); });
 }
 
-function updateStartLabel() {
-    var windowed = $("#schedule-mode").val() === "window";
-    var f = scheduleFields;
-    $("#schedule-window").prop("hidden", !windowed).find("input").prop("disabled", !windowed);
-    var message = "First scan starts immediately.";
-    var error = "";
-    if (windowed) {
-        var now = new Date();
-        var parts = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Los_Angeles",
-            year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
-            hourCycle:"h23"}).formatToParts(now);
-        var local = Object.fromEntries(parts.map(p => [p.type, p.value]));
-        var today = local.year + "-" + local.month + "-" + local.day;
-        var time = local.hour + ":" + local.minute;
-        if (!(f.start.value || f.end.value || f.start_date.value || f.end_date.value))
-            error = "Choose a date or time, or select Start now.";
-        else if (f.end_date.value && (f.end_date.value < today ||
-                 (f.end_date.value === today && f.start.value && f.start.value < time)))
-            error = "This schedule has ended. Change the dates or select Start now.";
-        message = f.start.value ? "First scan waits for the next eligible " + f.start.value + " in Los Angeles."
-            : "First scan starts when the selected window is open.";
-    }
-    $("#schedule-preview").text(error || message);
-    $("#schedule-start").text(windowed ? "Enable schedule" : "Start repeating scans now").prop("disabled", Boolean(error));
-}
 $(scheduleForm).on("input change", function() {
     scheduleFeedback.text("");
-    updateStartLabel();
+    updateSummary();
 });
 socket.on("scan_schedule", renderSchedule);
-$(scheduleFields.start_date).on("input", function() {
-    scheduleFields.end_date.min = this.value;
-});
 $.getJSON("/scan_schedule", renderSchedule).fail(function() {
     scheduleFeedback.text("Could not load automatic scan settings. Refresh to retry.");
 });
 $(scheduleForm).on("submit", function(event) {
     event.preventDefault();
-    var settings = {enabled: true, mode: "six_chamber", start: scheduleFields.start.value,
-        end: scheduleFields.end.value, interval: scheduleFields.interval.valueAsNumber};
-    settings.start_date = scheduleFields.start_date.value;
-    settings.end_date = scheduleFields.end_date.value;
-    updateStartLabel();
-    if ($("#schedule-start").prop("disabled")) return;
-    if ($("#schedule-mode").val() === "window") {
-        settings.wait_for_start = Boolean(settings.start);
-        settings.start = settings.start || "00:00";
-        settings.end = settings.end || "23:59";
-    } else {
-        settings = {enabled:true, mode:"six_chamber", timing:"interval", interval:settings.interval};
-    }
+    var settings = {enabled:true, timing:"interval", interval:scheduleFields.interval.valueAsNumber};
+    ["start", "end"].forEach(function(key) {
+        if (scheduleFields[key + "_mode"].value === "scheduled") settings[key + "_at"] = scheduleFields[key + "_at"].value;
+    });
     submitSchedule(settings);
 });
 $("#schedule-cancel").on("click", function() {
