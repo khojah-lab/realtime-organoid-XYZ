@@ -39,7 +39,8 @@
   const $ = (id) => document.getElementById(id);
 
   function wellUrl(scanId, well) {
-    return `/api/explorer/well/${encodeURIComponent(scanId)}/${encodeURIComponent(well)}`;
+    const scan = state.manifest.scans.find(s => s.scan_id === scanId);
+    return `/api/explorer/well/${encodeURIComponent(scanId)}/${encodeURIComponent(well)}?v=${scan.revision}`;
   }
 
   function tileUrl(scanId, well, x, y) {
@@ -85,6 +86,7 @@
 
     for (let offset = 1; offset <= 4; offset++) {
       const idx = (state.scanIdx + offset) % scans.length;
+      if (scans[idx].archived) continue;
       const scanId = scans[idx].scan_id;
       wellsToWarm.forEach((w) => {
         loadWellAtlas(scanId, w);
@@ -645,6 +647,7 @@
     const resp = await fetch("/api/explorer/manifest");
     const data = await resp.json();
     state.manifest = data;
+    wellAtlasCache.clear();
 
     // Build cellMap
     for (const [well, winfo] of Object.entries(data.geometry.wells)) {
@@ -656,6 +659,7 @@
 
     $("dataset-badge").textContent = `${data.scan_count} timepoints · ${data.total_images.toLocaleString()} images`;
 
+    if (data.archive_unavailable) $("dataset-badge").textContent += " · Drive unavailable";
     if (!data.scans.length) {
       $("empty-dir-path").textContent = data.image_dir;
       $("empty-state").classList.remove("hidden");

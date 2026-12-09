@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 from functools import partial
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,6 +45,48 @@ class ExplorerTests(unittest.TestCase):
         self.assertEqual(geom["wells"]["top_middle"]["clipped_count"], 0)
         self.assertEqual(geom["wells"]["bottom_left"]["captured_count"], 53)
         self.assertEqual(geom["wells"]["bottom_left"]["clipped_count"], 48)
+
+    def test_archive_only_and_mixed_scans(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "images"
+            images.mkdir()
+            idx = reset_explorer_index(image_dir=images, cache_dir=root / "cache")
+            idx.include_archive = True
+            name = "bl_0_-1200_20261203_010000.jpg"
+            tile = root / name
+            _write_tile(tile, (45, 120, 210))
+            payload = tile.read_bytes()
+            listing = {"id1": dict(id="id1", name=name, size=len(payload), version="1", kind="auto")}
+            app = Flask(__name__)
+            app.register_blueprint(explorer_bp)
+            get = partial(app.test_client().get, buffered=True)
+            with patch("routes.drive_library.dates", return_value=["2026-12-03"]), \
+                 patch("routes.drive_library.images", return_value=listing), \
+                 patch("routes.drive_library._read", return_value=payload) as read:
+                data = get("/api/explorer/manifest").get_json()
+                self.assertEqual(data["total_images"], 1)
+                scan = data["scans"][0]
+                sid = scan["scan_id"]
+                self.assertTrue(scan["archived"])
+                read.assert_not_called()
+                url = f"/api/explorer/well/{sid}/bottom_left"
+                atlas = cv2.imdecode(np.frombuffer(get(url).data, np.uint8), cv2.IMREAD_COLOR)
+                cells = data["geometry"]["wells"]["bottom_left"]["cells"]
+                cell = next(c for c in cells if c["coord_key"] == "0,-1200")
+                pixel = atlas[cell["gr"] * ATLAS_TILE_PX + 64, cell["gc"] * ATLAS_TILE_PX + 64]
+                self.assertLess(np.max(np.abs(pixel.astype(int) - (45, 120, 210))), 5)
+                self.assertEqual(get(url).status_code, 200)
+                read.assert_called_once_with("id1")
+                self.assertEqual(get(f"/api/explorer/plate/{sid}").status_code, 200)
+                self.assertEqual(get(f"/api/explorer/tile/{sid}/bottom_left/0/-1200").data, payload)
+                self.assertEqual(get("/api/explorer/download?scope=plate").data, payload)
+                _write_tile(images / "tm_4000_4000_20261203_010030.jpg", (130, 130, 130))
+                self.assertEqual(get("/api/explorer/manifest").get_json()["total_images"], 2)
+                (images / name).write_bytes(payload)
+                data = get("/api/explorer/manifest").get_json()
+                self.assertEqual(data["total_images"], 2)
+                self.assertFalse(data["scans"][0]["archived"])
 
     def test_manifest_discovers_captures_after_empty_and_partial_scan(self):
         with tempfile.TemporaryDirectory() as tmp:

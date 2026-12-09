@@ -355,7 +355,9 @@
                 emptyEl.hidden = false;
                 emptyEl.textContent = (state.manifest && state.manifest.scan_count)
                     ? "No scans in the selected date/time range."
-                    : "No circular-scan images indexed yet.";
+                    : (state.manifest && state.manifest.archive_unavailable
+                        ? "No local scans. The Drive archive is unavailable."
+                        : "No circular-scan images indexed yet.");
             }
             if (readout) readout.textContent = "0 / 0";
             return;

@@ -25,17 +25,20 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import logging
 import math
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
 
-from config import BASE_DIR, IMAGE_DIR
+from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
 # Visual 2x3 plate layout (top row left->right, bottom row left->right)
@@ -189,6 +192,31 @@ def _draw_missing_cell(canvas: np.ndarray, x0: int, y0: int, size: int) -> None:
     cv2.rectangle(canvas, (x0, y0), (x0 + size - 1, y0 + size - 1), (45, 45, 52), 1)
 
 
+def _plate_canvas(well_imgs_for_plate):
+    pw = 3 * PLATE_WELL_PX + 4 * PLATE_PAD_PX
+    ph = 2 * PLATE_WELL_PX + 3 * PLATE_PAD_PX
+    plate_canvas = np.full((ph, pw, 3), (12, 14, 19), dtype=np.uint8)
+    for idx_w, well in enumerate(PLATE_LAYOUT_WELLS):
+        row_i = idx_w // 3
+        col_i = idx_w % 3
+        px0 = PLATE_PAD_PX + col_i * (PLATE_WELL_PX + PLATE_PAD_PX)
+        py0 = PLATE_PAD_PX + row_i * (PLATE_WELL_PX + PLATE_PAD_PX)
+        w_img = well_imgs_for_plate.get(well)
+        if w_img is not None:
+            resized = cv2.resize(
+                w_img, (PLATE_WELL_PX, PLATE_WELL_PX), interpolation=cv2.INTER_AREA
+            )
+            plate_canvas[py0:py0 + PLATE_WELL_PX, px0:px0 + PLATE_WELL_PX] = resized
+        cv2.rectangle(
+            plate_canvas,
+            (px0, py0),
+            (px0 + PLATE_WELL_PX - 1, py0 + PLATE_WELL_PX - 1),
+            (45, 52, 68),
+            1,
+        )
+    return plate_canvas
+
+
 class ExplorerIndex:
     """
     Indexes local scan images into longitudinal timepoints, builds Tier 1/Tier 2
@@ -206,6 +234,12 @@ class ExplorerIndex:
         self.image_dir = Path(image_dir) if image_dir is not None else default_img
         self.cache_dir = Path(cache_dir) if cache_dir is not None else default_cache
         self.scan_gap_minutes = max(1, int(scan_gap_minutes))
+        self.include_archive = image_dir is None and not os.getenv("XYZ_EXPLORER_DIR") and DRIVE_TOKEN_FILE.is_file()
+        self._archive_items = {}
+        self._archive_checked = float("-inf")
+        self._archive_failed = False
+        self._remote = {}
+        self._deferred = {}
         self._source_revision = None
         self._lock = threading.RLock()
         self._manifest: dict[str, Any] | None = None
@@ -261,6 +295,98 @@ class ExplorerIndex:
 
         records.sort(key=lambda r: (r["ts"], r["path"]))
         return records
+
+    def _archive_sources(self):
+        """Cache only the listing. Original images are fetched when requested."""
+        if monotonic() - self._archive_checked >= (30 if self._archive_failed else 300):
+            from routes import drive_library
+            try:
+                found = {}
+                for day in drive_library.dates(int(monotonic() // 300)):
+                    for item in drive_library.images(day).values():
+                        if (item["kind"] == "auto" and TILE_FILENAME_RE.fullmatch(item["name"])
+                                and 0 < item["size"] <= 32000000):
+                            found[item["name"]] = item
+                self._archive_items = found
+                self._archive_failed = False
+            except Exception:
+                logging.getLogger(__name__).exception("Explorer could not refresh the Drive listing")
+                self._archive_failed = True
+            self._archive_checked = monotonic()
+        return self._archive_items
+
+    def _merge_archive(self, records):
+        local_names = {row["path"].name for row in records}
+        remote = {}
+        for name, item in self._archive_sources().items():
+            if name in local_names:
+                continue
+            match = TILE_FILENAME_RE.fullmatch(name)
+            try:
+                ts = datetime.datetime.strptime(match["ts"], "%Y%m%d_%H%M%S")
+            except ValueError:
+                continue
+            revision = hashlib.sha256((item["id"] + "|" + item["version"]).encode()).hexdigest()
+            path = self.cache_dir / "archive" / revision / name
+            remote[path] = item
+            x, y = int(match["x"]), int(match["y"])
+            records.append(dict(well=SHORT_TO_WELL[match["short"].lower()], x=x, y=y,
+                                coord_key=f"{x},{y}", ts=ts, path=path, mtime_ns=0, size=item["size"]))
+        records.sort(key=lambda row: (row["ts"], row["path"]))
+        return remote
+
+    def read_tile(self, path):
+        item = self._remote.get(path)
+        if item is None:
+            return path.read_bytes()
+        from routes.drive_library import _read
+        return _read(item["id"])
+
+    def mosaic(self, scan_id, well=None):
+        """Render archived wells on demand, retaining only finished JPEG mosaics."""
+        with self._lock:
+            manifest = self.get_manifest()
+            if scan_id not in self._tile_paths:
+                return None
+            revision = self._deferred.get(scan_id)
+            if revision is None:
+                return self.well_mosaic_path(scan_id, well) if well else self.plate_mosaic_path(scan_id)
+            folder = self.cache_dir / "archive_mosaics" / revision
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / ((well or "plate") + ".jpg")
+            if target.exists():
+                return target
+            geometry = manifest["geometry"]
+            if well:
+                canvas = np.full((geometry["atlas_height"], geometry["atlas_width"], 3),
+                                 (14, 15, 20), dtype=np.uint8)
+                tiles = self._tile_paths[scan_id][well]
+
+                def draw(cell):
+                    x0, y0 = cell["gc"] * ATLAS_TILE_PX, cell["gr"] * ATLAS_TILE_PX
+                    path = tiles.get(cell["coord_key"])
+                    if cell["status"] == "clipped":
+                        _draw_clipped_cell(canvas, x0, y0, ATLAS_TILE_PX)
+                    elif path is None:
+                        _draw_missing_cell(canvas, x0, y0, ATLAS_TILE_PX)
+                    else:
+                        raw = self.read_tile(path)
+                        image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
+                        if image is None:
+                            raise ValueError(f"Unreadable Explorer tile: {path.name}")
+                        canvas[y0:y0+ATLAS_TILE_PX, x0:x0+ATLAS_TILE_PX] = cv2.resize(
+                            image, (ATLAS_TILE_PX, ATLAS_TILE_PX), interpolation=cv2.INTER_AREA)
+
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    list(pool.map(draw, geometry["wells"][well]["cells"]))
+            else:
+                wells = {w: cv2.imread(str(self.mosaic(scan_id, w))) for w in PLATE_LAYOUT_WELLS}
+                canvas = _plate_canvas(wells)
+            tmp = target.with_suffix(".tmp.jpg")
+            if not cv2.imwrite(str(tmp), canvas, [cv2.IMWRITE_JPEG_QUALITY, 84]):
+                raise OSError("Could not save Explorer mosaic")
+            tmp.replace(target)
+            return target
 
     def _group_into_scans(self, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Cluster chronologically sorted captures into longitudinal scan timepoints."""
@@ -319,7 +445,9 @@ class ExplorerIndex:
             (self.cache_dir / "wells").mkdir(parents=True, exist_ok=True)
 
             records = self._scan_image_files()
-            revision = self._revision(records)
+            remote = self._merge_archive(records) if self.include_archive else {}
+            revision = self._revision(records) + str(self._archive_failed)
+            deferred = {}
             if check_changes and not force and self._manifest is not None and revision == self._source_revision:
                 return self._manifest
             geometry = build_plate_geometry()
@@ -357,10 +485,15 @@ class ExplorerIndex:
                 well_available_coords: dict[str, list[str]] = {}
                 well_imgs_for_plate: dict[str, np.ndarray] = {}
 
+                archived = any(rec["path"] in remote for rec in scan["records"])
+                if archived:
+                    deferred[scan_id] = scan_revision
                 for well in PLATE_LAYOUT_WELLS:
                     present_map = per_well[well]
                     well_counts[well] = len(present_map)
                     well_available_coords[well] = list(present_map.keys())
+                    if archived:
+                        continue
                     w_path = self.well_mosaic_path(scan_id, well)
                     need_well_build = changed or not w_path.exists()
 
@@ -423,33 +556,14 @@ class ExplorerIndex:
 
                 # Build Tier 1 plate mosaic (2x3)
                 p_path = self.plate_mosaic_path(scan_id)
-                if changed or not p_path.exists():
-                    pw = 3 * PLATE_WELL_PX + 4 * PLATE_PAD_PX
-                    ph = 2 * PLATE_WELL_PX + 3 * PLATE_PAD_PX
-                    plate_canvas = np.full((ph, pw, 3), (12, 14, 19), dtype=np.uint8)
-                    for idx_w, well in enumerate(PLATE_LAYOUT_WELLS):
-                        row_i = idx_w // 3
-                        col_i = idx_w % 3
-                        px0 = PLATE_PAD_PX + col_i * (PLATE_WELL_PX + PLATE_PAD_PX)
-                        py0 = PLATE_PAD_PX + row_i * (PLATE_WELL_PX + PLATE_PAD_PX)
-                        w_img = well_imgs_for_plate.get(well)
-                        if w_img is not None:
-                            resized = cv2.resize(
-                                w_img, (PLATE_WELL_PX, PLATE_WELL_PX), interpolation=cv2.INTER_AREA
-                            )
-                            plate_canvas[py0:py0 + PLATE_WELL_PX, px0:px0 + PLATE_WELL_PX] = resized
-                        cv2.rectangle(
-                            plate_canvas,
-                            (px0, py0),
-                            (px0 + PLATE_WELL_PX - 1, py0 + PLATE_WELL_PX - 1),
-                            (45, 52, 68),
-                            1,
-                        )
+                if not archived and (changed or not p_path.exists()):
+                    plate_canvas = _plate_canvas(well_imgs_for_plate)
                     cv2.imwrite(str(p_path), plate_canvas, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
-                if changed:
+                if changed and not archived:
                     marker.write_text(scan_revision)
                 manifest_scans.append({
+                    "archived": archived,
                     "revision": scan_revision,
                     "index": scan["index"],
                     "scan_id": scan_id,
@@ -503,6 +617,7 @@ class ExplorerIndex:
                 "version": 1,
                 "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
                 "image_dir": str(self.image_dir),
+                "archive_unavailable": self._archive_failed,
                 "total_images": len(records),
                 "scan_count": len(manifest_scans),
                 "geometry": geometry,
@@ -515,6 +630,8 @@ class ExplorerIndex:
             tmp_path.write_text(json.dumps(manifest), encoding="utf-8")
             tmp_path.replace(self.manifest_path)
 
+            self._remote = remote
+            self._deferred = deferred
             self._tile_paths = tile_paths
             self._source_revision = revision
             self._manifest = manifest
@@ -581,11 +698,11 @@ class ExplorerIndex:
                 scan_id = scan["scan_id"]
                 if fmt == "stitched":
                     if scope == "plate":
-                        p = self.plate_mosaic_path(scan_id)
+                        p = self.mosaic(scan_id)
                         if p.exists():
                             items.append((p, f"plate_{scan_id}.jpg"))
                     elif scope == "well" and well:
-                        p = self.well_mosaic_path(scan_id, well)
+                        p = self.mosaic(scan_id, well)
                         if p.exists():
                             items.append((p, f"{well}_{scan_id}.jpg"))
                 else:
@@ -593,11 +710,11 @@ class ExplorerIndex:
                     if scope == "plate":
                         for wname in PLATE_LAYOUT_WELLS:
                             for p in scan_wells.get(wname, {}).values():
-                                if p.exists():
+                                if p in self._remote or p.exists():
                                     items.append((p, f"{scan_id}/{wname}/{p.name}"))
                     elif scope == "well" and well:
                         for p in scan_wells.get(well, {}).values():
-                            if p.exists():
+                            if p in self._remote or p.exists():
                                 items.append((p, f"{scan_id}/{p.name}"))
                     elif scope == "coord" and well is not None and x is not None and y is not None:
                         well_tiles = scan_wells.get(well, {})
@@ -622,7 +739,7 @@ class ExplorerIndex:
                                         best_d2 = d2
                                         best_p = cand
                             p = best_p
-                        if p and p.exists():
+                        if p and (p in self._remote or p.exists()):
                             items.append((p, p.name))
 
             return items
