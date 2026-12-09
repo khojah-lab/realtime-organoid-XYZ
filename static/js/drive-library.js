@@ -347,8 +347,8 @@ for(const b of types)b.onclick=()=>{
     if(kind==="manual"){
         well="";
         el("well").value="";
-        refresh(true, false);
-    } else if(day) choose(day);
+    }
+    if(day) choose(day);
 };
 el("well").onchange=()=>{well=el("well").value;if(day)choose(day);};
 el("prev-month").onclick=()=>{if(month)moveMonth(-1);};
