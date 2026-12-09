@@ -12,6 +12,7 @@ Flask blueprint for the Longitudinal Organoid Image Explorer:
 
 from __future__ import annotations
 
+from io import BytesIO
 import os
 import re
 import tempfile
@@ -56,7 +57,7 @@ def explorer_page():
 def explorer_manifest():
     """Return the compact longitudinal manifest (geometry, scans, activity scores)."""
     idx = get_explorer_index()
-    manifest = idx.get_manifest(auto_build=True)
+    manifest = idx.build(check_changes=True)
     resp = jsonify(manifest)
     resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -82,8 +83,7 @@ def explorer_plate_mosaic(scan_id: str):
     """Serve Tier 1 6-well plate mosaic for a scan timepoint."""
     _validate_scan_id(scan_id)
     idx = get_explorer_index()
-    idx.get_manifest(auto_build=True)
-    return _send_cached_image(idx.plate_mosaic_path(scan_id))
+    return _send_cached_image(idx.mosaic(scan_id))
 
 
 @explorer_bp.route("/api/explorer/well/<scan_id>/<well>")
@@ -92,8 +92,7 @@ def explorer_well_mosaic(scan_id: str, well: str):
     _validate_scan_id(scan_id)
     _validate_well(well)
     idx = get_explorer_index()
-    idx.get_manifest(auto_build=True)
-    return _send_cached_image(idx.well_mosaic_path(scan_id, well))
+    return _send_cached_image(idx.mosaic(scan_id, well))
 
 
 @explorer_bp.route("/api/explorer/tile/<scan_id>/<well>/<x>/<y>")
@@ -109,6 +108,12 @@ def explorer_full_tile(scan_id: str, well: str, x: str, y: str):
 
     idx = get_explorer_index()
     path = idx.resolve_tile_path(scan_id, well, xi, yi)
+    if path is not None and not path.exists():
+        try:
+            payload = idx.read_tile(path)
+        except FileNotFoundError:
+            abort(404)
+        return send_file(BytesIO(payload), mimetype="image/jpeg")
     return _send_cached_image(path)
 
 
@@ -165,7 +170,7 @@ def explorer_download():
     if len(files) == 1:
         disk_path, arc_name = files[0]
         return send_file(
-            disk_path,
+            disk_path if disk_path.exists() else BytesIO(idx.read_tile(disk_path)),
             mimetype="image/jpeg",
             as_attachment=True,
             download_name=os.path.basename(arc_name),
@@ -176,7 +181,10 @@ def explorer_download():
     try:
         with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
             for disk_path, arc_name in files:
-                zf.write(disk_path, arcname=arc_name)
+                if disk_path.exists():
+                    zf.write(disk_path, arcname=arc_name)
+                else:
+                    zf.writestr(arc_name, idx.read_tile(disk_path))
     except Exception:
         if os.path.exists(tmp_zip):
             os.remove(tmp_zip)

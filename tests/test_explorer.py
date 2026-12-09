@@ -9,6 +9,8 @@ mosaic generation, activity scoring, and Flask API routes.
 from __future__ import annotations
 
 import datetime
+from functools import partial
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +45,71 @@ class ExplorerTests(unittest.TestCase):
         self.assertEqual(geom["wells"]["top_middle"]["clipped_count"], 0)
         self.assertEqual(geom["wells"]["bottom_left"]["captured_count"], 53)
         self.assertEqual(geom["wells"]["bottom_left"]["clipped_count"], 48)
+
+    def test_archive_only_and_mixed_scans(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "images"
+            images.mkdir()
+            idx = reset_explorer_index(image_dir=images, cache_dir=root / "cache")
+            idx.include_archive = True
+            name = "bl_0_-1200_20261203_010000.jpg"
+            tile = root / name
+            _write_tile(tile, (45, 120, 210))
+            payload = tile.read_bytes()
+            listing = {"id1": dict(id="id1", name=name, size=len(payload), version="1", kind="auto")}
+            app = Flask(__name__)
+            app.register_blueprint(explorer_bp)
+            get = partial(app.test_client().get, buffered=True)
+            with patch("routes.drive_library.dates", return_value=["2026-12-03"]), \
+                 patch("routes.drive_library.images", return_value=listing), \
+                 patch("routes.drive_library._read", return_value=payload) as read:
+                data = get("/api/explorer/manifest").get_json()
+                self.assertEqual(data["total_images"], 1)
+                scan = data["scans"][0]
+                sid = scan["scan_id"]
+                self.assertTrue(scan["archived"])
+                read.assert_not_called()
+                url = f"/api/explorer/well/{sid}/bottom_left"
+                atlas = cv2.imdecode(np.frombuffer(get(url).data, np.uint8), cv2.IMREAD_COLOR)
+                cells = data["geometry"]["wells"]["bottom_left"]["cells"]
+                cell = next(c for c in cells if c["coord_key"] == "0,-1200")
+                pixel = atlas[cell["gr"] * ATLAS_TILE_PX + 64, cell["gc"] * ATLAS_TILE_PX + 64]
+                self.assertLess(np.max(np.abs(pixel.astype(int) - (45, 120, 210))), 5)
+                self.assertEqual(get(url).status_code, 200)
+                read.assert_called_once_with("id1")
+                self.assertEqual(get(f"/api/explorer/plate/{sid}").status_code, 200)
+                self.assertEqual(get(f"/api/explorer/tile/{sid}/bottom_left/0/-1200").data, payload)
+                self.assertEqual(get("/api/explorer/download?scope=plate").data, payload)
+                _write_tile(images / "tm_4000_4000_20261203_010030.jpg", (130, 130, 130))
+                self.assertEqual(get("/api/explorer/manifest").get_json()["total_images"], 2)
+                (images / name).write_bytes(payload)
+                data = get("/api/explorer/manifest").get_json()
+                self.assertEqual(data["total_images"], 2)
+                self.assertFalse(data["scans"][0]["archived"])
+
+    def test_manifest_discovers_captures_after_empty_and_partial_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "images"
+            images.mkdir()
+            idx = reset_explorer_index(image_dir=images, cache_dir=root / "cache")
+            app = Flask(__name__)
+            app.register_blueprint(explorer_bp)
+            client = app.test_client()
+            def manifest():
+                return client.get("/api/explorer/manifest").get_json()
+
+            self.assertEqual(manifest()["scan_count"], 0)
+            _write_tile(images / "bl_0_-1200_20261201_100000.jpg", (100, 100, 100))
+            first = manifest()["scans"][0]
+            mosaic = idx.well_mosaic_path(first["scan_id"], "top_middle")
+            before = mosaic.read_bytes()
+            _write_tile(images / "tm_4000_4000_20261201_100030.jpg", (210, 210, 210))
+            second = manifest()["scans"][0]
+            self.assertEqual(second["tile_count"], 2)
+            self.assertNotEqual(first["revision"], second["revision"])
+            self.assertNotEqual(before, mosaic.read_bytes())
 
     def test_explorer_index_and_routes_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,31 +160,32 @@ class ExplorerTests(unittest.TestCase):
             )
             app.register_blueprint(explorer_bp)
             client = app.test_client()
+            get = partial(client.get, buffered=True)
 
-            r_page = client.get("/explorer")
+            r_page = get("/explorer")
             self.assertEqual(r_page.status_code, 200)
             self.assertIn(b"Longitudinal Explorer", r_page.data)
 
-            r_man = client.get("/api/explorer/manifest")
+            r_man = get("/api/explorer/manifest")
             self.assertEqual(r_man.status_code, 200)
             self.assertEqual(r_man.get_json()["scan_count"], 2)
 
-            r_plate = client.get(f"/api/explorer/plate/{scan0}")
+            r_plate = get(f"/api/explorer/plate/{scan0}")
             self.assertEqual(r_plate.status_code, 200)
             self.assertIn("immutable", r_plate.headers.get("Cache-Control", ""))
 
-            r_well = client.get(f"/api/explorer/well/{scan0}/top_middle")
+            r_well = get(f"/api/explorer/well/{scan0}/top_middle")
             self.assertEqual(r_well.status_code, 200)
             self.assertIn("immutable", r_well.headers.get("Cache-Control", ""))
 
             # Negative coordinate tile route must succeed
-            r_neg_tile = client.get(f"/api/explorer/tile/{scan0}/bottom_left/0/-1200")
+            r_neg_tile = get(f"/api/explorer/tile/{scan0}/bottom_left/0/-1200")
             self.assertEqual(r_neg_tile.status_code, 200)
             self.assertIn("immutable", r_neg_tile.headers.get("Cache-Control", ""))
 
             # Invalid well / missing tile return clean 400 / 404
-            self.assertEqual(client.get(f"/api/explorer/well/{scan0}/not_a_well").status_code, 400)
-            self.assertEqual(client.get(f"/api/explorer/tile/{scan0}/top_middle/99999/99999").status_code, 404)
+            self.assertEqual(get(f"/api/explorer/well/{scan0}/not_a_well").status_code, 400)
+            self.assertEqual(get(f"/api/explorer/tile/{scan0}/top_middle/99999/99999").status_code, 404)
 
             # Rebuild endpoint
             r_reb = client.post("/api/explorer/rebuild", json={"force": False})
@@ -126,14 +194,14 @@ class ExplorerTests(unittest.TestCase):
 
             # Download raw tiles across all 6 wells (4 tiles -> ZIP)
             import io, zipfile
-            r_dl_plate = client.get("/api/explorer/download?scope=plate&format=tiles")
+            r_dl_plate = get("/api/explorer/download?scope=plate&format=tiles")
             self.assertEqual(r_dl_plate.status_code, 200)
             self.assertEqual(r_dl_plate.mimetype, "application/zip")
             with zipfile.ZipFile(io.BytesIO(r_dl_plate.data)) as zf:
                 self.assertEqual(len(zf.namelist()), 4)
 
             # Download 1-well raw tiles filtered to hour 10:00 only (1 tile -> direct JPEG)
-            r_dl_well_1h = client.get(
+            r_dl_well_1h = get(
                 "/api/explorer/download?scope=well&well=top_middle&format=tiles"
                 "&from=2026-12-01T10:00&to=2026-12-01T10:30"
             )
@@ -141,7 +209,7 @@ class ExplorerTests(unittest.TestCase):
             self.assertEqual(r_dl_well_1h.mimetype, "image/jpeg")
 
             # Download 1-coord raw tiles across both hours (2 tiles -> ZIP)
-            r_dl_coord = client.get(
+            r_dl_coord = get(
                 "/api/explorer/download?scope=coord&well=bottom_left&x=-300&y=-1200&format=tiles"
             )
             self.assertEqual(r_dl_coord.status_code, 200)
@@ -149,12 +217,12 @@ class ExplorerTests(unittest.TestCase):
                 self.assertEqual(len(zf.namelist()), 2)
 
             # Export stitched mosaics for plate (2 scans -> ZIP) and well filtered to 1 scan (JPEG)
-            r_stitch_plate = client.get("/api/explorer/download?scope=plate&format=stitched")
+            r_stitch_plate = get("/api/explorer/download?scope=plate&format=stitched")
             self.assertEqual(r_stitch_plate.status_code, 200)
             with zipfile.ZipFile(io.BytesIO(r_stitch_plate.data)) as zf:
                 self.assertEqual(len(zf.namelist()), 2)
 
-            r_stitch_well = client.get(
+            r_stitch_well = get(
                 "/api/explorer/download?scope=well&well=top_middle&format=stitched"
                 "&from=2026-12-01T11:00&to=2026-12-01T11:30"
             )
@@ -162,7 +230,7 @@ class ExplorerTests(unittest.TestCase):
             self.assertEqual(r_stitch_well.mimetype, "image/jpeg")
 
             # Shifted-center fallback: requesting (4050, 4250) finds (4000, 4000) within 1 tile step
-            r_dl_shifted = client.get(
+            r_dl_shifted = get(
                 "/api/explorer/download?scope=coord&well=top_middle&x=4050&y=4250&format=tiles"
             )
             self.assertEqual(r_dl_shifted.status_code, 200)
@@ -171,11 +239,11 @@ class ExplorerTests(unittest.TestCase):
 
             # Empty range -> 404, stitched+coord -> 400
             self.assertEqual(
-                client.get("/api/explorer/download?scope=plate&from=2099-01-01T00:00").status_code,
+                get("/api/explorer/download?scope=plate&from=2099-01-01T00:00").status_code,
                 404,
             )
             self.assertEqual(
-                client.get("/api/explorer/download?scope=coord&well=top_middle&x=4000&y=4000&format=stitched").status_code,
+                get("/api/explorer/download?scope=coord&well=top_middle&x=4000&y=4000&format=stitched").status_code,
                 400,
             )
 

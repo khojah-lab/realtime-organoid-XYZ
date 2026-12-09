@@ -14,7 +14,8 @@
     ];
 
     var state = {
-        loaded: false,
+        customFrom: false,
+        customTo: false,
         loading: false,
         manifest: null,
         mode: "plate",          // "plate" | "well" | "coord"
@@ -71,8 +72,8 @@
         var fInput = el("exp-from");
         var tInput = el("exp-to");
         if (!all.length || !fInput || !tInput) return;
-        if (!fInput.value) fInput.value = String(all[0].timestamp || "").slice(0, 16);
-        if (!tInput.value) tInput.value = String(all[all.length - 1].timestamp || "").slice(0, 16);
+        if (!state.customFrom) fInput.value = String(all[0].timestamp || "").slice(0, 16);
+        if (!state.customTo) tInput.value = String(all[all.length - 1].timestamp || "").slice(0, 16);
     }
 
     function applyDateFilter() {
@@ -252,7 +253,7 @@
                     '<span>' + w.short + '</span>' +
                     '<span class="exp-well-sub">' + count + ' tiles</span>' +
                 '</div>' +
-                '<img class="exp-well-img" alt="' + w.short + ' mosaic" src="/api/explorer/well/' + encodeURIComponent(scan.scan_id) + '/' + encodeURIComponent(w.key) + '">';
+                '<img class="exp-well-img" alt="' + w.short + ' mosaic" src="/api/explorer/well/' + encodeURIComponent(scan.scan_id) + '/' + encodeURIComponent(w.key) + "?v=" + scan.revision + '">';
             card.addEventListener("click", function () {
                 state.well = w.key;
                 if (el("exp-well-select")) el("exp-well-select").value = w.key;
@@ -280,7 +281,7 @@
 
         var img = el("exp-well-img");
         if (img) {
-            img.src = "/api/explorer/well/" + encodeURIComponent(scan.scan_id) + "/" + encodeURIComponent(state.well);
+            img.src = "/api/explorer/well/" + encodeURIComponent(scan.scan_id) + "/" + encodeURIComponent(state.well) + "?v=" + scan.revision;
         }
 
         // Highlight currently selected coord on the well mosaic
@@ -318,7 +319,7 @@
             if (resolved) {
                 missing.hidden = true;
                 img.src = "/api/explorer/tile/" + encodeURIComponent(scan.scan_id) + "/" +
-                    encodeURIComponent(state.well) + "/" + resolved.x + "/" + resolved.y;
+                    encodeURIComponent(state.well) + "/" + resolved.x + "/" + resolved.y + "?v=" + scan.revision;
             } else {
                 img.removeAttribute("src");
                 missing.hidden = false;
@@ -354,7 +355,9 @@
                 emptyEl.hidden = false;
                 emptyEl.textContent = (state.manifest && state.manifest.scan_count)
                     ? "No scans in the selected date/time range."
-                    : "No circular-scan images indexed yet.";
+                    : (state.manifest && state.manifest.archive_unavailable
+                        ? "No local scans. The Drive archive is unavailable."
+                        : "No circular-scan images indexed yet.");
             }
             if (readout) readout.textContent = "0 / 0";
             return;
@@ -421,7 +424,6 @@
             })
             .then(function (manifest) {
                 state.manifest = manifest;
-                state.loaded = true;
                 populateCoordSelect();
                 initDateRangeFromManifest();
                 applyDateFilter();
@@ -584,8 +586,8 @@
 
         var fInput = el("exp-from");
         var tInput = el("exp-to");
-        if (fInput) fInput.addEventListener("change", applyDateFilter);
-        if (tInput) tInput.addEventListener("change", applyDateFilter);
+        if (fInput) fInput.addEventListener("change", function () { state.customFrom = true; applyDateFilter(); });
+        if (tInput) tInput.addEventListener("change", function () { state.customTo = true; applyDateFilter(); });
 
         var btnDl = el("exp-download");
         if (btnDl) btnDl.addEventListener("click", function () { triggerDownload("tiles"); });
@@ -600,9 +602,7 @@
 
     window.ExplorerTab = {
         onOpen: function () {
-            if (!state.loaded) {
-                loadManifest(false);
-            }
+            loadManifest(false);
         }
     };
 })();

@@ -35,9 +35,11 @@ class RequiredAccessTests(unittest.TestCase):
 
     def test_reduced_resolution_images_are_public(self):
         for endpoint in ("captures.dates", "captures.scans", "manual_capture.list_manual_captures",
+                         "drive_library.calendar", "drive_library.listing", "drive_library.photo",
                          "explorer.explorer_manifest", "explorer.explorer_plate_mosaic",
                          "explorer.explorer_well_mosaic"):
             self.assertIs(required_access(endpoint, "GET"), Access.PUBLIC, endpoint)
+        self.assertIs(required_access("drive_library.bundle", "POST"), Access.PUBLIC)
         for endpoint in ("captures.image", "manual_capture.manual_capture_image"):
             self.assertIs(required_access(endpoint, "GET", {"thumb": "1"}), Access.PUBLIC, endpoint)
 
@@ -177,7 +179,7 @@ class AccessFlowTests(unittest.TestCase):
 
     def test_page_shows_image_tabs_but_no_download_data_to_anonymous_viewers(self):
         anonymous = self.app.test_client().get("/").get_data(as_text=True)
-        for shown in ('data-tab="capture"', 'data-tab="explorer"', 'data-tab="log"', "explorer-tab.js", "image-browser.js"):
+        for shown in ('data-tab="capture"', 'data-tab="library"', 'data-tab="explorer"', 'data-tab="log"', "drive-library.js", "explorer-tab.js", "image-browser.js"):
             self.assertIn(shown, anonymous)
         for hidden in ('data-tab="storage"', 'data-tab="beads"', "bead-plot.js"):
             self.assertNotIn(hidden, anonymous)

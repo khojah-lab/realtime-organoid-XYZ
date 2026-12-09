@@ -13,6 +13,7 @@
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.3/jquery.min.js"></script>
 <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
 <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
+<link rel="stylesheet" href="/static/css/drive-library.css">
 </head>
 {% set authed = session.get('authed') and session.get('sid') %}
 <body data-authed="{{ 1 if authed else 0 }}">
@@ -219,6 +220,7 @@
     <div class="bottom-tabs-wrap">
         <div class="bottom-tab-bar" role="tablist" aria-label="Dashboard tools">
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="capture">📷 Photo Capture</button>
+            <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="library">🖼️ Image Library</button>
             {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
             {% endif %}
@@ -229,14 +231,15 @@
             {% endif %}
         </div>
 
+        {% include 'drive-library.html' %}
         {% if authed %}
         {% include 'bead_plot.html' %}
         {% endif %}
-        <!-- TAB 1: PHOTO CAPTURE (Manual Gallery + Image Browser) -->
+        <!-- TAB 1: PHOTO CAPTURE (Recent 24 Manual Captures + Image Browser) -->
         <div class="bottom-tab-panel" data-panel="capture" hidden>
             <section id="manual-capture-box" aria-label="Manual Picture Capture">
                 <div class="manual-capture-bar">
-                    <input type="text" id="manual-capture-label" class="needs-control" maxlength="60" placeholder="Optional note / label for next photo (e.g. well A1 focus)">
+                    <input type="text" id="manual-capture-label" class="needs-control" maxlength="60" placeholder="Optional note / label for next photo (e.g. organoid focus)">
                     <span id="manual-capture-status" role="status"></span>
                     <span id="manual-capture-count" class="manual-capture-muted"></span>
                     <button type="button" id="btn-manual-refresh" class="manual-refresh-btn">Refresh</button>
@@ -252,7 +255,7 @@
                     <img id="manual-preview-img" alt="Selected manual capture">
                 </div>
 
-                <div id="manual-capture-empty" class="manual-capture-muted" style="margin-top:6px;">No manual pictures taken yet.</div>
+                <div id="manual-capture-empty" class="manual-capture-muted" style="margin-top:6px;">No recent manual photos yet.</div>
                 <div id="manual-capture-grid" class="manual-capture-grid"></div>
             </section>
 
@@ -460,6 +463,7 @@
 <script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/explorer-tab.js') }}"></script>
+<script src="/static/js/drive-library.js"></script>
 {% if authed %}
 <script src="{{ url_for('static', filename='js/bead-plot.js') }}"></script>
 {% endif %}

@@ -1,9 +1,10 @@
 // =========================
-// MANUAL PICTURE CAPTURE & RECENT GALLERY
+// MANUAL PICTURE CAPTURE & RECENT 24 FILMSTRIP
 // =========================
 (function() {
-    var MANUAL_LIMIT = 24;
-    var manualCaptures = [];   // newest first
+    var RECENT_LIMIT = 24;
+    var revision = 0;
+    var manualCaptures = [];   // newest first, capped at 24
     var activeIndex = -1;
 
     function formatSize(bytes) {
@@ -28,7 +29,7 @@
         var count = manualCaptures.length;
 
         $("#manual-capture-count").text(
-            count === 0 ? "" : count + " recent photo" + (count === 1 ? "" : "s")
+            count === 0 ? "" : "Recent " + count + " photo" + (count === 1 ? "" : "s")
         );
         $("#manual-capture-empty").prop("hidden", count > 0);
 
@@ -44,7 +45,7 @@
                 .appendTo(card);
 
             var shortTime = (item.time_display || "").split(" ").pop() || item.name;
-            var metaText = item.label ? item.label : shortTime;
+            var metaText = shortTime + (item.label ? " · " + item.label : "");
             $("<div class='manual-thumb-meta'>").text(metaText).appendTo(card);
 
             card.appendTo(grid);
@@ -88,31 +89,26 @@
 
     function upsertCapture(capture, selectNew) {
         if (!capture || !capture.name) return;
-        manualCaptures = manualCaptures.filter(function(c) { return c.name !== capture.name; });
+        var existing = manualCaptures.findIndex(function(c){return c.name === capture.name;});
+        if (existing >= 0) {
+            if (selectNew) showCapture(existing);
+            return;
+        }
         manualCaptures.unshift(capture);
-        if (manualCaptures.length > MANUAL_LIMIT) {
-            manualCaptures = manualCaptures.slice(0, MANUAL_LIMIT);
+        if (manualCaptures.length > RECENT_LIMIT) {
+            manualCaptures.length = RECENT_LIMIT;
         }
-        if (selectNew || activeIndex === -1) {
-            showCapture(0);
-        } else {
-            activeIndex = Math.min(activeIndex + 1, manualCaptures.length - 1);
-            showCapture(activeIndex);
-        }
+        showCapture(selectNew ? 0 : activeIndex + 1);
     }
 
-    function loadManualCaptures(selectFirst) {
-        $.getJSON("/manual_captures", { limit: MANUAL_LIMIT }, function(res) {
-            manualCaptures = (res && Array.isArray(res.captures)) ? res.captures : [];
-            if (manualCaptures.length === 0) {
-                showCapture(-1);
-            } else if (selectFirst || activeIndex < 0 || activeIndex >= manualCaptures.length) {
-                showCapture(0);
-            } else {
-                showCapture(activeIndex);
-            }
-        }).fail(function() {
-            setStatus("Could not load recent manual photos.", true);
+    function loadManualCaptures() {
+        var id = ++revision;
+        $.getJSON("/manual_captures", { limit: RECENT_LIMIT }).done(function(res){
+            if (id !== revision) return;
+            manualCaptures = Array.isArray(res.captures) ? res.captures.slice(0, RECENT_LIMIT) : [];
+            showCapture(0);
+        }).fail(function(){
+            if (id === revision) setStatus("Could not load recent photos. Click Refresh to retry.", true);
         });
     }
 
@@ -136,9 +132,9 @@
         }).then(function(body) {
             if (body && body.capture) {
                 upsertCapture(body.capture, true);
-                setStatus("Saved " + body.capture.name, false);
+                setStatus("Saved " + body.capture.name + " · " + body.capture.backup, false);
             } else {
-                loadManualCaptures(true);
+                loadManualCaptures();
                 setStatus("Photo saved.", false);
             }
         }).catch(function(err) {
@@ -156,7 +152,7 @@
     });
 
     $("#btn-manual-refresh").on("click", function() {
-        loadManualCaptures(true);
+        loadManualCaptures();
     });
 
     $("#manual-prev-btn").on("click", function() {
@@ -174,7 +170,7 @@
     if (window.socket) {
         window.socket.on("manual_capture_taken", function(msg) {
             if (msg && msg.capture) {
-                upsertCapture(msg.capture, true);
+                upsertCapture(msg.capture, false);
             }
         });
     }
@@ -184,7 +180,7 @@
         onOpen: function() {
             if (!_manualLoaded) {
                 _manualLoaded = true;
-                loadManualCaptures(true);
+                loadManualCaptures();
             }
         }
     };

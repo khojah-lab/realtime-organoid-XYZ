@@ -37,7 +37,10 @@
             const figure = document.createElement("figure");
             const heading = document.createElement("figcaption");
             heading.textContent = caption;
-            figure.append(heading);
+            const tooltip = document.createElement("div");
+            tooltip.className = "bead-tooltip";
+            tooltip.hidden = true;
+            figure.append(heading, tooltip);
             charts.append(figure);
             const svg = svgNode(figure,"svg",{viewBox:"0 0 "+width+" 170",role:"img","aria-label":caption+" by scan time"});
             const values = rows.flatMap(row => Object.values(row.data).map(v => v[metric])).filter(Number.isFinite);
@@ -60,10 +63,27 @@
                     if(!m || !Number.isFinite(m[metric])) { previous=null; continue; }
                     const point = {x:x(Date.parse(row.time)), y:y(m[metric])};
                     if(previous) svgNode(svg,"line",{x1:previous.x,y1:previous.y,x2:point.x,y2:point.y,stroke:color,"stroke-width":2});
-                    const mark=svgNode(svg,"circle",{cx:point.x,cy:point.y,r:4,fill:color,tabindex:0});
-                    const tip=labels[well]+" · "+row.time.slice(11,19)+" · "+Number(m[metric].toFixed(3))+" · "+m.analyzed+" tiles";
-                    mark.setAttribute("aria-label",tip);
-                    svgNode(mark,"title",{},tip);
+                    const mark = svgNode(svg, "circle", {cx:point.x, cy:point.y, r:4, fill:color,
+                        stroke:"transparent", "stroke-width":10, tabindex:0});
+                    const unit = {count:" beads", size:" px", seconds:" s"}[metric];
+                    const tip = [row.time.slice(11,19), ...Object.keys(palette)
+                        .filter(key => row.data[key]?.[metric] === m[metric])
+                        .map(key => labels[key] + " · " + m[metric] + unit)].join("\n");
+                    mark.setAttribute("aria-label", caption + " · " + tip.replaceAll("\n", " · "));
+                    function showTip() {
+                        tooltip.textContent = tip;
+                        tooltip.hidden = false;
+                        const box = mark.getBoundingClientRect();
+                        const frame = figure.getBoundingClientRect();
+                        const left = box.left + box.width / 2 - frame.left - tooltip.offsetWidth / 2;
+                        tooltip.style.left = Math.max(0, Math.min(left, frame.width - tooltip.offsetWidth)) + "px";
+                        const above = box.top - frame.top - tooltip.offsetHeight - 6;
+                        tooltip.style.top = (above >= 0 ? above : box.bottom - frame.top + 6) + "px";
+                    }
+                    mark.addEventListener("pointerenter", showTip);
+                    mark.addEventListener("focus", showTip);
+                    mark.addEventListener("pointerleave", () => { tooltip.hidden = true; });
+                    mark.addEventListener("blur", () => { tooltip.hidden = true; });
                     previous=point;
                 }
             }
