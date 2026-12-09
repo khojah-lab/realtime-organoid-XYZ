@@ -796,14 +796,10 @@
 .schedule-card { border:1px solid #d3dbe3; border-radius:5px; padding:8px 12px; margin:8px 0; }
 #schedule-summary { white-space:pre-line; }
 
+.schedule-card > summary { cursor: pointer; color: #174b84; }
 @media (min-width: 961px) {
     #scan_box {
-        display: grid;
-        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-        align-items: start;
-        column-gap: 16px;
+        margin-left: calc(40% + 9.6px); /* Match the right track after the 16px grid gap. */
     }
-    #scan_box .scan-schedule { margin: 0; padding: 0; border-top: 0; }
-    #scan_box #schedule-title { margin-top: 0; }
-    #scan-verify-banner { grid-column: 1 / -1; }
 }
+
