@@ -52,9 +52,12 @@ class Calendar(unittest.TestCase):
                 ("drive",),(0,),("drive",),(0,),("both",),(0,),("aws",),(0,)]
             row=self.c.post("/manual_capture",json={}).json["capture"]
             self.assertIn("/manual",row["backup"])
+            self.assertIsNone(row.get("well"))
+            self.assertTrue(row["name"].endswith("_x1800_y0_z193.jpg"))
             nav.get_public_state.return_value["current_position"]["x"] = 0
             inside=self.c.post("/manual_capture",json={}).json["capture"]
-            self.assertEqual(inside["well"],"bottom_left")
+            self.assertIsNone(inside.get("well"))
+            self.assertTrue(inside["name"].endswith("_x0_y0_z193.jpg"))
             self.assertIn("/manual",inside["backup"])
             pending=self.root/".drive_pending"
             self.assertEqual(json.loads((pending/(row["name"]+".json")).read_text()),{"destination":"lab"})

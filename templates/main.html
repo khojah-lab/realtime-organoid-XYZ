@@ -220,8 +220,8 @@
     <div class="bottom-tabs-wrap">
         <div class="bottom-tab-bar" role="tablist" aria-label="Dashboard tools">
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="capture">📷 Photo Capture</button>
-            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="library">Image Library</button>
+            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
             {% endif %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="log">📜 Log</button>
@@ -231,31 +231,20 @@
             {% endif %}
         </div>
 
-        {% if authed %}
         {% include 'drive-library.html' %}
+        {% if authed %}
         {% include 'bead_plot.html' %}
         {% endif %}
-        <!-- TAB 1: PHOTO CAPTURE (Manual Gallery + Image Browser) -->
+        <!-- TAB 1: PHOTO CAPTURE (Recent 24 Manual Captures + Image Browser) -->
         <div class="bottom-tab-panel" data-panel="capture" hidden>
             <section id="manual-capture-box" aria-label="Manual Picture Capture">
                 <div class="manual-capture-bar">
-                    <input type="text" id="manual-capture-label" class="needs-control" maxlength="60" placeholder="Optional note / label for next photo (e.g. well A1 focus)">
+                    <input type="text" id="manual-capture-label" class="needs-control" maxlength="60" placeholder="Optional note / label for next photo (e.g. organoid focus)">
                     <span id="manual-capture-status" role="status"></span>
                     <span id="manual-capture-count" class="manual-capture-muted"></span>
                     <button type="button" id="btn-manual-refresh" class="manual-refresh-btn">Refresh</button>
                 </div>
 
-                <div class="manual-capture-bar" style="margin:12px 0;flex-wrap:wrap">
-                    <strong>Photo calendar</strong>
-                    <button type="button" id="mc-back" aria-label="Previous day">◀</button>
-                    <input id="mc-day" type="date" aria-label="Capture date (Los Angeles)">
-                    <button type="button" id="mc-forward" aria-label="Next day">▶</button>
-                    <button type="button" id="mc-latest" title="Latest local photo">Latest</button>
-                    <label class="login-only"><input id="mc-drive" type="checkbox"> Include Google Drive</label>
-                    <small>Los Angeles time</small>
-                </div>
-                <div id="mc-message" role="status"></div>
-                <div id="mc-times" style="display:flex;gap:5px;flex-wrap:wrap;max-height:110px;overflow:auto"></div>
                 <div id="manual-capture-viewer" class="manual-capture-viewer" hidden>
                     <div class="manual-capture-viewer-bar">
                         <button type="button" id="manual-prev-btn" title="Newer image">&#9664;</button>
@@ -266,22 +255,8 @@
                     <img id="manual-preview-img" alt="Selected manual capture">
                 </div>
 
-                <div id="manual-capture-empty" class="manual-capture-muted" style="margin-top:6px;">No manual photos on this date.</div>
+                <div id="manual-capture-empty" class="manual-capture-muted" style="margin-top:6px;">No recent manual photos yet.</div>
                 <div id="manual-capture-grid" class="manual-capture-grid"></div>
-                <div class="login-only">
-                    <div class="manual-capture-bar" style="margin-top:10px;flex-wrap:wrap">
-                        <button type="button" id="mc-all">Select all shown</button>
-                        <button type="button" id="mc-clear">Clear</button>
-                        <button type="button" class="needs-control" id="mc-backup" disabled>Upload selected to Drive</button>
-                        <button type="button" id="mc-zip" disabled>Download selected</button>
-                    </div>
-                    <div class="manual-capture-bar" style="margin-top:12px;flex-wrap:wrap">
-                        <strong>Download a time range</strong>
-                        <label>From <input type="datetime-local" id="mc-from"></label>
-                        <label>To <input type="datetime-local" id="mc-to"></label>
-                        <button type="button" id="mc-range">Download range</button>
-                    </div>
-                </div>
             </section>
 
             <div id="capture-browser" class="capture-browser-flat">
@@ -488,8 +463,8 @@
 <script src="{{ url_for('static', filename='js/manual-capture.js') }}"></script>
 <script src="{{ url_for('static', filename='js/image-browser.js') }}"></script>
 <script src="{{ url_for('static', filename='js/explorer-tab.js') }}"></script>
-{% if authed %}
 <script src="/static/js/drive-library.js"></script>
+{% if authed %}
 <script src="{{ url_for('static', filename='js/bead-plot.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>

@@ -60,14 +60,11 @@ class DriveGallery(unittest.TestCase):
             s.update(authed=True,sid="session")
 
     def test_scope(self):
-        self.assertEqual(self.client.get("/drive-library/dates").status_code,401)
-        self.assertEqual(self.client.get("/drive-library/image/2026-12-01/private").status_code,401)
-        self.login()
+        self.assertEqual(self.client.get("/drive-library/dates").status_code,200)
         self.assertEqual(self.client.get("/drive-library/image/2026-12-01/private").status_code,404)
         self.assertIn(b'data-tab="library"',self.client.get("/").data)
 
     def test_days(self):
-        self.login()
         self.assertEqual(self.client.get("/drive-library/dates").json["days"],["2026-12-03","2026-12-01"])
         rows=self.client.get("/drive-library/day/2026-12-01").json
         self.assertEqual(len(rows),3)
@@ -78,7 +75,6 @@ class DriveGallery(unittest.TestCase):
             self.assertEqual(Image.open(io.BytesIO(r.data)).width,288)
 
     def test_zip(self):
-        self.login()
         pairs=[["2026-12-01","2026-12-01a"],["2026-12-03","2026-12-03b"]]
         with self.client.post("/drive-library/zip",json=pairs,headers={"Origin":"http://localhost"}) as r:
             self.assertEqual(r.status_code,200)
@@ -86,11 +82,17 @@ class DriveGallery(unittest.TestCase):
                 self.assertEqual(len(z.namelist()),2)
                 self.assertIsNone(z.testzip())
 
-    def test_selective_refresh_preserves_other_days_and_uses_local_shortcut(self):
+    def test_coordinate_manual_filename_time_and_selective_refresh(self):
         import tempfile
-        self.login()
+        self.file("2026-12-03c", "manual_20261203_141516_007_x120_y-45_z30.jpg", "legacy")
+        self.folder("2026-12-03m-root", "manual", "2026-12-03")
+        self.rows[-2]["parents"] = ["2026-12-03m-root"]
         self.client.get("/drive-library/day/2026-12-01")
-        self.client.get("/drive-library/day/2026-12-03")
+        rows_03 = self.client.get("/drive-library/day/2026-12-03").json
+        coord_row = next(r for r in rows_03 if r["id"] == "2026-12-03c")
+        self.assertEqual(coord_row["time"], "14:15:16")
+        self.assertEqual(coord_row["estimated"], False)
+        self.assertEqual(coord_row["well"], "")
         with patch.object(lib, "_load_day_from_drive", wraps=lib._load_day_from_drive) as loader:
             self.client.get("/drive-library/dates?refresh=1&day=2026-12-03")
             self.client.get("/drive-library/day/2026-12-01")
@@ -121,3 +123,15 @@ class DriveGallery(unittest.TestCase):
                 full = self.client.get("/drive-library/image/2026-12-03/2026-12-03b")
                 self.assertEqual(full.status_code, 200)
                 self.assertEqual(full.data, raw)
+
+    def test_day_refresh_discovers_newly_created_date_folder(self):
+        self.login()
+        self.assertEqual(self.client.get("/drive-library/day/2026-12-08").json, [])
+        self.folder("2026-12-08", "2026-12-08", lib.drive.DRIVE_FOLDER_ID)
+        self.folder("2026-12-08m", "manual", "2026-12-08")
+        self.file("2026-12-08p", "manual_20261208_155000_001.jpg", "2026-12-08m")
+        # Without refresh=1, cached listing stays empty; with refresh=1 it finds the new folder immediately.
+        self.assertEqual(self.client.get("/drive-library/day/2026-12-08").json, [])
+        rows = self.client.get("/drive-library/day/2026-12-08?refresh=1").json
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "manual_20261208_155000_001.jpg")

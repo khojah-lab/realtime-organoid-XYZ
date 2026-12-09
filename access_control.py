@@ -50,6 +50,9 @@ VIEW_ENDPOINTS = frozenset({
     "captures.dates",
     "captures.scans",
     "manual_capture.list_manual_captures",
+    "drive_library.calendar",
+    "drive_library.listing",
+    "drive_library.photo",
     "explorer.explorer_manifest",
     "explorer.explorer_plate_mosaic",
     "explorer.explorer_well_mosaic",
@@ -65,11 +68,11 @@ THUMBNAIL_OR_LOGIN_ENDPOINTS = frozenset({
 # Everything else under these is login-only: full-resolution tiles, downloads
 # and zips, the analysis plot, the standalone explorer page, and storage details.
 LOGIN_ENDPOINTS = frozenset({"drive_storage.status"})
-LOGIN_BLUEPRINTS = frozenset({"captures", "explorer", "bead_plot", "drive_library"})
+LOGIN_BLUEPRINTS = frozenset({"captures", "explorer", "bead_plot"})
 
 # POSTs that work without a login (to log in) or only need one (to take or release control).
-ANONYMOUS_POST_ENDPOINTS = frozenset({"access.login", "access.logout"})
-LOGIN_POST_ENDPOINTS = frozenset({"drive_library.bundle", "manual_capture.manual_zip", "access.acquire", "access.release"})
+ANONYMOUS_POST_ENDPOINTS = frozenset({"access.login", "access.logout", "drive_library.bundle"})
+LOGIN_POST_ENDPOINTS = frozenset({"manual_capture.manual_zip", "access.acquire", "access.release"})
 
 
 class Access(enum.Enum):

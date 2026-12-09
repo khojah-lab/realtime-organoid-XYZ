@@ -31,7 +31,9 @@ from hardware.camera import capture_fresh_bgr_frame
 from services.stage_navigator import get_navigator
 from services.telemetry import emit_socket_event, log_event
 
-MANUAL_CAPTURE_NAME = re.compile(r"^manual_(?P<stamp>\d{8}_\d{6})_(?P<ms>\d{3})\.jpg$")
+MANUAL_CAPTURE_NAME = re.compile(
+    r"^manual_(?P<stamp>\d{8}_\d{6})_(?P<ms>\d{3})(?:_x(?P<x>-?\d+)_y(?P<y>-?\d+)_z(?P<z>-?\d+))?\.jpg$"
+)
 STAMP_FORMAT = "%Y%m%d_%H%M%S"
 THUMBNAIL_WIDTH = 320
 DEFAULT_LIST_LIMIT = 24
@@ -107,7 +109,10 @@ def create_manual_capture_blueprint(
         info = meta if isinstance(meta, dict) else {}
         pos = info.get("position")
         if not isinstance(pos, dict):
-            pos = None
+            if match["x"] is not None:
+                pos = {"x": int(match["x"]), "y": int(match["y"]), "z": int(match["z"])}
+            else:
+                pos = None
         return {
             "name": name,
             "timestamp": info.get("timestamp") or dt.strftime("%Y-%m-%d %H:%M:%S"),
@@ -115,10 +120,20 @@ def create_manual_capture_blueprint(
             "bytes": int(stat_size),
             "label": info.get("label", ""),
             "position": pos,
-            "well": info.get("well"),
+            "well": None,
             "url": f"/manual_captures/image/{name}",
             "thumb_url": f"/manual_captures/image/{name}?thumb=1",
         }
+
+    def _format_name(dt: datetime.datetime, pos: dict | None) -> str:
+        ms = dt.microsecond // 1000
+        base = f"manual_{dt.strftime(STAMP_FORMAT)}_{ms:03d}"
+        if isinstance(pos, dict) and all(k in pos for k in ("x", "y", "z")):
+            try:
+                return f"{base}_x{int(pos['x'])}_y{int(pos['y'])}_z{int(pos['z'])}.jpg"
+            except (TypeError, ValueError):
+                pass
+        return f"{base}.jpg"
 
     @blueprint.route("/manual_capture", methods=["POST"])
     def manual_capture():
@@ -126,16 +141,7 @@ def create_manual_capture_blueprint(
         body = request.get_json(silent=True) or {}
         label = _sanitize_label(body.get("label"))
 
-        def snapshot():
-            try:
-                return get_nav().get_public_state()
-            except Exception:
-                return None
-
-        before = snapshot()
         frame = get_frame()
-        after = snapshot()
-        well = archive.resolve(before, after)
         if frame is None:
             log_event("CAPTURE_MANUAL_ERROR Camera frame unavailable")
             return jsonify({"error": "Camera frame unavailable. Check camera connection."}), 503
@@ -145,17 +151,31 @@ def create_manual_capture_blueprint(
             log_event("CAPTURE_MANUAL_ERROR JPEG encoding failed")
             return jsonify({"error": "Failed to encode captured image."}), 500
 
+        position = None
+        try:
+            nav = get_nav()
+            if nav is not None:
+                pub = nav.get_public_state() if hasattr(nav, "get_public_state") else None
+                if isinstance(pub, dict) and isinstance(pub.get("current_position"), dict):
+                    position = pub["current_position"]
+                elif isinstance(getattr(nav, "pos", None), dict):
+                    position = {
+                        "x": int(nav.pos.get("x", 0)),
+                        "y": int(nav.pos.get("y", 0)),
+                        "z": int(nav.pos.get("z", 0)),
+                    }
+        except Exception:
+            position = None
+
         jpeg_bytes = encoded.tobytes()
         now = datetime.datetime.now(LA_TZ)
-        ms = now.microsecond // 1000
-        name = f"manual_{now.strftime(STAMP_FORMAT)}_{ms:03d}.jpg"
+        name = _format_name(now, position)
         target_path = root_dir / name
 
         # Guard against rare same-millisecond collision
         while target_path.exists():
             now += datetime.timedelta(milliseconds=1)
-            ms = now.microsecond // 1000
-            name = f"manual_{now.strftime(STAMP_FORMAT)}_{ms:03d}.jpg"
+            name = _format_name(now, position)
             target_path = root_dir / name
 
         try:
@@ -164,23 +184,10 @@ def create_manual_capture_blueprint(
             log_event(f"CAPTURE_MANUAL_ERROR Save failed: {exc}")
             return jsonify({"error": "Could not save captured image to disk."}), 500
 
-        position = None
-        try:
-            nav = get_nav()
-            if nav is not None and isinstance(getattr(nav, "pos", None), dict):
-                position = {
-                    "x": int(nav.pos.get("x", 0)),
-                    "y": int(nav.pos.get("y", 0)),
-                    "z": int(nav.pos.get("z", 0)),
-                }
-        except Exception:
-            position = None
-
         entry_meta = {
             "timestamp": now.strftime("%Y-%m-%d %H:%M:%S"),
             "label": label,
-            "position": after["current_position"] if after else position,
-            "well": well,
+            "position": position,
         }
         with meta_lock:
             all_meta = _read_metadata()
@@ -191,7 +198,6 @@ def create_manual_capture_blueprint(
                 pass
 
         capture_info = _describe(name, len(jpeg_bytes), entry_meta)
-        capture_info["well"] = well
         try:
             capture_info["backup"] = queue_photo(name, drive_settings())
         except Exception:

@@ -1,14 +1,10 @@
 // =========================
-// MANUAL PICTURE CAPTURE & RECENT GALLERY
+// MANUAL PICTURE CAPTURE & RECENT 24 FILMSTRIP
 // =========================
 (function() {
-    var day = "latest", revision = 0, chosen = new Set();
-    function drive() { return window.xyzLoggedIn && $("#mc-drive").prop("checked") ? 1 : 0; }
-    function updateCount() {
-        $("#mc-backup").prop("disabled", !chosen.size);
-        $("#mc-zip").prop("disabled", !chosen.size).text("Download selected (" + chosen.size + ")");
-    }
-    var manualCaptures = [];   // newest first
+    var RECENT_LIMIT = 24;
+    var revision = 0;
+    var manualCaptures = [];   // newest first, capped at 24
     var activeIndex = -1;
 
     function formatSize(bytes) {
@@ -30,12 +26,10 @@
 
     function renderGrid() {
         var grid = $("#manual-capture-grid").empty();
-        var times = $("#mc-times").empty();
-        updateCount();
         var count = manualCaptures.length;
 
         $("#manual-capture-count").text(
-            count === 0 ? "" : count + " photo" + (count === 1 ? "" : "s")
+            count === 0 ? "" : "Recent " + count + " photo" + (count === 1 ? "" : "s")
         );
         $("#manual-capture-empty").prop("hidden", count > 0);
 
@@ -51,22 +45,10 @@
                 .appendTo(card);
 
             var shortTime = (item.time_display || "").split(" ").pop() || item.name;
-            var metaText = shortTime + (item.source === "Drive" ? " · Drive" : "") + (item.label ? " · " + item.label : "");
+            var metaText = shortTime + (item.label ? " · " + item.label : "");
             $("<div class='manual-thumb-meta'>").text(metaText).appendTo(card);
 
-            var wrap = $("<div>").css("position","relative").appendTo(grid);
-            card.css("width","100%").appendTo(wrap);
-            $("<button type='button'>").text(shortTime).attr("title",item.source || "Local")
-                .css(index === activeIndex ? {background:"#287b39",color:"white"} : {})
-                .on("click",function(){showCapture(index);}).appendTo(times);
-            if (window.xyzLoggedIn) {
-                $("<input type='checkbox'>").attr("aria-label","Select " + item.name)
-                    .css({position:"absolute",top:4,left:4,width:18,height:18})
-                    .prop("checked",chosen.has(item.name)).on("change",function(){
-                        if (this.checked) chosen.add(item.name); else chosen.delete(item.name);
-                        updateCount();
-                    }).appendTo(wrap);
-            }
+            card.appendTo(grid);
         });
     }
 
@@ -87,7 +69,6 @@
             "#" + (activeIndex + 1) + "/" + manualCaptures.length,
             item.time_display || item.timestamp || item.name
         ];
-        if (item.backup) parts.push(item.backup);
         if (item.label) parts.push(item.label);
         var posText = formatPosition(item.position);
         if (posText) parts.push(posText);
@@ -97,7 +78,7 @@
         $("#manual-preview-img").attr("src", window.xyzLoggedIn ? item.url : (item.thumb_url || item.url + "?thumb=1"));
         $("#manual-capture-caption").text(parts.join(" · "));
         $("#manual-download-link")
-            .attr("href", item.url + (item.source === "Drive" ? "&" : "?") + "download=1")
+            .attr("href", item.url + "?download=1")
             .attr("download", item.name);
         $("#manual-prev-btn").prop("disabled", activeIndex <= 0);
         $("#manual-next-btn").prop("disabled", activeIndex >= manualCaptures.length - 1);
@@ -108,110 +89,28 @@
 
     function upsertCapture(capture, selectNew) {
         if (!capture || !capture.name) return;
-        var date = capture.time_display.slice(0,10);
-        if (date !== day) {
-            if (selectNew) loadManualCaptures(true, date);
-            return;
-        }
         var existing = manualCaptures.findIndex(function(c){return c.name === capture.name;});
         if (existing >= 0) {
             if (selectNew) showCapture(existing);
             return;
         }
         manualCaptures.unshift(capture);
+        if (manualCaptures.length > RECENT_LIMIT) {
+            manualCaptures.length = RECENT_LIMIT;
+        }
         showCapture(selectNew ? 0 : activeIndex + 1);
     }
 
-    function query(date, cloud) {
-        return $.getJSON("/manual_captures", {date:date, drive:cloud});
-    }
-    function loadManualCaptures(first, date) {
+    function loadManualCaptures() {
         var id = ++revision;
-        day = date || day;
-        chosen.clear();
-        manualCaptures = [];
-        showCapture(-1);
-        $("#manual-capture-empty").prop("hidden",true);
-        $("#mc-message").text("Loading photos…");
-        $("#manual-preview-img").removeAttr("src");
-        if (day !== "latest") $("#mc-day").val(day);
-        query(day, drive()).done(function(res){
+        $.getJSON("/manual_captures", { limit: RECENT_LIMIT }).done(function(res){
             if (id !== revision) return;
-            day = res.date;
-            $("#mc-day").val(day);
-            $("#mc-message").text(res.warning || "");
-            manualCaptures = res.captures;
+            manualCaptures = Array.isArray(res.captures) ? res.captures.slice(0, RECENT_LIMIT) : [];
             showCapture(0);
         }).fail(function(){
-            if (id === revision) $("#mc-message").text("Could not load photos. Refresh to retry.");
+            if (id === revision) setStatus("Could not load recent photos. Click Refresh to retry.", true);
         });
     }
-    function shift(date, n) {
-        var d = new Date(date+"T12:00:00Z");
-        d.setUTCDate(d.getUTCDate()+n);
-        return d.toISOString().slice(0,10);
-    }
-    $("#mc-back,#mc-forward").on("click",function(){
-        var date = $("#mc-day").val();
-        if (date) loadManualCaptures(true, shift(date,this.id==="mc-back" ? -1 : 1));
-    });
-    $("#mc-day").on("change",function(){ if (this.value) loadManualCaptures(true,this.value); });
-    $("#mc-latest").on("click",function(){loadManualCaptures(true,"latest");});
-    $("#mc-drive").on("change",function(){loadManualCaptures(true);});
-    $("#mc-all").on("click",function(){chosen = new Set(manualCaptures.map(function(c){return c.name;})); renderGrid();});
-    $("#mc-clear").on("click",function(){chosen.clear(); renderGrid();});
-
-    $("#mc-backup").on("click", async function(){
-        const names = Array.from(chosen);
-        this.disabled = true;
-        try {
-            const res = await fetch("/manual_captures/backup", {
-                method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({names})
-            });
-            const data = await res.json();
-            if (!res.ok) throw Error(data.error || "Upload queue unavailable");
-            setStatus(data.queued + " queued. " + (data.paused ? "Resume Drive in Storage." : "Refresh after upload to verify."), data.paused);
-            loadManualCaptures(true);
-        } catch(e) { setStatus(e.message, true); }
-        finally { updateCount(); }
-    });
-
-    async function download(names) {
-        if (!names.length || names.length>500) throw Error("Choose 1–500 photos per download.");
-        var res = await fetch("/manual_captures/zip", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({names:names})});
-        if (!res.ok) throw Error((await res.json()).error || "Download failed.");
-        var link = document.createElement("a");
-        link.href = URL.createObjectURL(await res.blob());
-        link.download = "manual-"+names[0].slice(7,15)+".zip";
-        link.click();
-        setTimeout(function(){URL.revokeObjectURL(link.href);},60000);
-    }
-    $("#mc-zip,#mc-range").on("click",async function(){
-        var btn = this, cloud = drive(), names = Array.from(chosen);
-        btn.disabled=true;
-        try {
-            setStatus("Preparing download…",false);
-            if (btn.id==="mc-range") {
-                var a=$("#mc-from").val(), b=$("#mc-to").val();
-                if (!a || !b || a>b) throw Error("Enter a valid start and end time.");
-                if (b.slice(0,10)>shift(a.slice(0,10),30)) throw Error("Choose up to 31 days per download.");
-                names=[];
-                for (var d=a.slice(0,10); d<=b.slice(0,10); d=shift(d,1)) {
-                    var result=await query(d,cloud);
-                    if (result.warning) throw Error("Drive unavailable. Range download cancelled.");
-                    result.captures.forEach(function(c){
-                        var t=c.time_display.slice(0,16).replace(" ","T");
-                        if (a<=t && t<=b) names.push(c.name);
-                    });
-                    if (names.length>500) throw Error("Choose a shorter range (500 photos maximum).");
-                }
-                if (!names.length) throw Error("No photos in this time range.");
-            }
-            await download(names);
-            setStatus("Downloaded "+names.length+" photos.",false);
-        } catch(e) { setStatus(e.message || "Download failed.",true); }
-        finally {btn.disabled=false;updateCount();}
-    });
 
     $("#btn-manual-capture").on("click", function() {
         var btn = $(this);
@@ -235,7 +134,7 @@
                 upsertCapture(body.capture, true);
                 setStatus("Saved " + body.capture.name + " · " + body.capture.backup, false);
             } else {
-                loadManualCaptures(true);
+                loadManualCaptures();
                 setStatus("Photo saved.", false);
             }
         }).catch(function(err) {
@@ -253,7 +152,7 @@
     });
 
     $("#btn-manual-refresh").on("click", function() {
-        loadManualCaptures(true);
+        loadManualCaptures();
     });
 
     $("#manual-prev-btn").on("click", function() {
@@ -281,7 +180,7 @@
         onOpen: function() {
             if (!_manualLoaded) {
                 _manualLoaded = true;
-                loadManualCaptures(true);
+                loadManualCaptures();
             }
         }
     };

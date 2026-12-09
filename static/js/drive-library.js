@@ -2,7 +2,12 @@
 "use strict";
 const el = id => document.getElementById("dl-"+id);
 const wells = ["top_left","top_middle","top_right","bottom_left","bottom_middle","bottom_right"];
-const wellName = w => w ? w.replace("_"," ").replace(/\b\w/g,c=>c.toUpperCase()) : "Unassigned";
+const wellName = w => w ? w.replace("_"," ").replace(/\b\w/g,c=>c.toUpperCase()) : "Manual";
+const photoLabel = p => {
+    if (p.well) return wellName(p.well);
+    const m = /_x(-?\d+)_y(-?\d+)_z(-?\d+)\.jpe?g$/i.exec(p.name || "");
+    return m ? `Manual (${m[1]}, ${m[2]}, ${m[3]})` : "Manual";
+};
 for (const w of wells) el("well").add(new Option(wellName(w),w));
 const pad = n => String(n).padStart(2,"0");
 const format = (day,options) => new Date(day+"T12:00:00Z").toLocaleDateString("en-US",{...options,timeZone:"UTC"});
@@ -153,11 +158,13 @@ function preview(i){
     if(!shown.length)return;
     current=(shown.length+i)%shown.length;
     const p=shown[current];
-    el("full").src=p.localUrl || url(p);
+    const fullSrc = p.local ? (window.xyzLoggedIn ? p.localUrl : p.localThumbUrl) : url(p);
+    el("full").src=fullSrc;
     el("full").alt="Original unavailable · Refresh to retry";
-    el("title").textContent=wellName(p.well)+" · "+day+" "+p.time;
+    el("title").textContent=photoLabel(p)+" · "+day+" "+p.time;
     el("name").textContent=p.name;
-    el("download").href=(p.localUrl || url(p))+"?download=1";
+    el("download").href=(p.local ? (window.xyzLoggedIn ? p.localUrl : url(p)) : url(p))+"?download=1";
+    el("download").hidden = !!(p.local && !window.xyzLoggedIn);
     if(!el("view").open)el("view").showModal();
 }
 function count(){
@@ -205,7 +212,7 @@ function render(preserveSelection = false){
             btn.title=p.name; btn.onclick=()=>preview(i);
             const img=node("img",btn);
             img.loading="lazy";img.alt="Preview unavailable";img.src=thumbUrl(p);
-            node("span",btn,wellName(p.well)+" · "+p.time+(p.local?" (uploading)":p.estimated?" (upload)":""));
+            node("span",btn,photoLabel(p)+" · "+p.time+(p.local?" (uploading)":p.estimated?" (upload)":""));
             const check=node("input",card);check.type="checkbox";
             check.setAttribute("aria-label","Select "+p.name);
             if(preserveSelection && (prevSelected.has(p.id) || prevSelected.has("local:"+p.name))){
@@ -217,7 +224,7 @@ function render(preserveSelection = false){
     }
     if(!preserveSelection) gallery.scrollTop=0;
     count();calendar();
-    status(rows.length ? "" : well ? "No matches. Choose All wells to include manual photos without a well." : "No matching photos on this date.");
+    status(rows.length ? "" : well ? "No matches. Choose All wells to include manual photos." : "No matching photos on this date.");
 }
 async function choose(d){
     const token=++seq;
@@ -248,13 +255,14 @@ async function seek(direction){
         else status("No more matching dates.");
     }catch(e){if(token===seq){calendar();status(e.message);}}
 }
-function scheduleDaySync(targetDay, attempt = 0){
+function scheduleDaySync(targetDay, attempt = 0, expectedVersion = version){
     if(syncTimer) clearTimeout(syncTimer);
     syncTimer = setTimeout(async () => {
-        if(attempt > 6) return;
+        if(attempt > 15 || expectedVersion !== version) return;
         try {
             const prev = cache.get(targetDay) || [];
             const rows = await load(targetDay, true);
+            if(expectedVersion !== version) return;
             const stillLocal = rows.some(r => r.local);
             const changed = rows.length !== prev.length || rows.some((r, idx) => !prev[idx] || r.id !== prev[idx].id);
             if(changed && day === targetDay && !document.getElementById("dl").hidden) {
@@ -262,9 +270,9 @@ function scheduleDaySync(targetDay, attempt = 0){
             } else if(changed && targetDay.startsWith(month) && !document.getElementById("dl").hidden) {
                 calendar();
             }
-            if(stillLocal) scheduleDaySync(targetDay, attempt + 1);
+            if(stillLocal) scheduleDaySync(targetDay, attempt + 1, expectedVersion);
         } catch {
-            scheduleDaySync(targetDay, attempt + 1);
+            scheduleDaySync(targetDay, attempt + 1, expectedVersion);
         }
     }, attempt === 0 ? 2500 : 4000);
 }
