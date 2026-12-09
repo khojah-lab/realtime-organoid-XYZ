@@ -795,3 +795,15 @@
 .schedule-choice select, .schedule-choice input { padding:5px; }
 .schedule-card { border:1px solid #d3dbe3; border-radius:5px; padding:8px 12px; margin:8px 0; }
 #schedule-summary { white-space:pre-line; }
+
+@media (min-width: 961px) {
+    #scan_box {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        align-items: start;
+        column-gap: 16px;
+    }
+    #scan_box .scan-schedule { margin: 0; padding: 0; border-top: 0; }
+    #scan_box #schedule-title { margin-top: 0; }
+    #scan-verify-banner { grid-column: 1 / -1; }
+}
