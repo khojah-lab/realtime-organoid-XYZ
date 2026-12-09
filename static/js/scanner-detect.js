@@ -32,21 +32,30 @@ function showNextScan(iso, label) {
 
 var automaticRunActive = false;
 
-function updateAutomaticStop() {
-    var enabled = savedSchedule && savedSchedule.enabled;
-    $("#schedule-cancel").prop("hidden", !enabled && !automaticRunActive)
-        .text(automaticRunActive ? "Stop current scan and cancel schedule" : "Cancel schedule");
+var lastScanStatus = {};
+var schedulePending = false;
+function updateScanToolbar() {
+    var running = !!lastScanStatus.running;
+    var auto = automaticRunActive || !!savedSchedule?.enabled;
+    var once = running && !automaticRunActive;
+    var mode = once ? "Once" : auto ? "Auto Scan" : "";
+    var state = lastScanStatus.stopping ? "Stopping" : running ? "Running" : auto ? "Scheduled" : "Idle";
+    $("#scan-mode-status").text(mode ? mode + " · " + state : state);
+    $("#scannowbtn").prop("disabled", running || auto || schedulePending).toggleClass("scan-selected", once);
+    $("#scan-interval").prop("disabled", !savedSchedule || auto || schedulePending);
+    $("#schedule-start").prop("disabled", !savedSchedule || running || auto || schedulePending).toggleClass("scan-selected", auto);
+    $("#btn-stop-scan").prop("disabled", !(running || auto) || !!lastScanStatus.stopping || schedulePending)
+        .text(lastScanStatus.stopping ? "Stopping…" : "■ Stop Scan")
+        .attr("title", auto && !once ? "Stop automatic scanning and cancel future scans" : "Stop the current scan");
 }
 
 // Scan status updates
 function renderScanStatus(msg) {
+    lastScanStatus = msg;
     automaticRunActive = msg.running && msg.source === "scheduled";
-    updateAutomaticStop();
+    updateScanToolbar();
     $("#schedule-counts").prop("hidden", !(automaticRunActive || savedSchedule?.enabled || msg.scheduled_completed || msg.scheduled_skipped))
         .text("Completed: " + (msg.scheduled_completed || 0) + " · Skipped: " + (msg.scheduled_skipped || 0));
-    $('#btn-stop-scan')
-        .prop('disabled', !msg.running || !!msg.stopping || automaticRunActive)
-        .text(msg.stopping ? "Stopping..." : "■ Stop Scan");
     $("#scan_last").text(msg.last_manual_scan || "No scan recorded");
     $("#scheduled-scan-last").text(msg.last_scheduled_scan || "No scan recorded");
     showNextScan(msg.next_scan_iso, msg.next_scan);
@@ -57,9 +66,7 @@ function renderScanStatus(msg) {
     setScanRunning(!!msg.running);
     var modeLabel = msg.running ? "6-Well Scan" : "";
     $("#scheduled-progress").text(automaticRunActive ? modeLabel + " · " + progress : "");
-    $("#scan-mode-status").text(modeLabel && !automaticRunActive ? modeLabel + " · " : "");
     $("#scan_box").toggleClass("scan-running", !!msg.running);
-    $("#scannowbtn").prop("disabled", !!msg.running).toggleClass("active-scan", !!msg.running && !automaticRunActive);
     if (window.PlateMap) {
         window.PlateMap.updateScanStatus(msg);
     }
@@ -68,6 +75,10 @@ function renderScanStatus(msg) {
 socket.on('scan_status', renderScanStatus);
 
 $("#btn-stop-scan").click(function() {
+    if (automaticRunActive || (savedSchedule?.enabled && !lastScanStatus.running)) {
+        submitSchedule(Object.assign({timing:"interval", interval:60}, savedSchedule, {enabled:false}));
+        return;
+    }
     $.post("/scan/stop").done(function() {
         $.getJSON("/scan_status", renderScanStatus);
     }).fail(function() {
@@ -137,9 +148,9 @@ function updateSummary() {
 
 function renderSchedule(settings) {
     savedSchedule = settings;
-    updateAutomaticStop();
+    updateScanToolbar();
     if (!settings.enabled) showNextScan(null);
-    scheduleForm.hidden = settings.enabled;
+
     $("#schedule-active").prop("hidden", !settings.enabled);
     scheduleFields.interval.value = settings.interval;
     ["start", "end"].forEach(function(key) {
@@ -153,20 +164,22 @@ function renderSchedule(settings) {
             (settings.start_date ? " · From " + settings.start_date : "") +
             (settings.end_date ? " through " + settings.end_date : ""));
     }
-    $(scheduleForm).find("fieldset").prop("disabled", false);
+    $(scheduleForm).find("fieldset").prop("disabled", settings.enabled);
     scheduleFeedback.text("");
 }
 
 function submitSchedule(settings) {
-    var controls = $(scheduleForm).find("fieldset").add("#schedule-cancel");
+    schedulePending = true;
+    updateScanToolbar();
+    var controls = $(scheduleForm).find("fieldset");
     controls.prop("disabled", true);
     $.ajax({url: "/scan_schedule", method: "POST", contentType: "application/json",
         data: JSON.stringify(settings)}).done(renderSchedule).fail(function(xhr) {
         scheduleFeedback.text((xhr.responseJSON || {}).error || "Schedule update unconfirmed. Refresh to check.");
-    }).always(function() { controls.prop("disabled", false); });
+    }).always(function() { schedulePending = false; controls.prop("disabled", !!savedSchedule?.enabled); updateScanToolbar(); });
 }
 
-$(scheduleForm).on("input change", function() {
+$(scheduleForm).add("#scan-interval").on("input change", function() {
     scheduleFeedback.text("");
     updateSummary();
 });
@@ -181,7 +194,4 @@ $(scheduleForm).on("submit", function(event) {
         if (scheduleFields[key + "_mode"].value === "scheduled") settings[key + "_at"] = scheduleFields[key + "_at"].value;
     });
     submitSchedule(settings);
-});
-$("#schedule-cancel").on("click", function() {
-    submitSchedule(Object.assign({}, savedSchedule, {enabled: false}));
 });

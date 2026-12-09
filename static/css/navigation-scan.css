@@ -803,3 +803,12 @@
     }
 }
 
+
+#scan_box .scan-actions-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#scan_box .scan-actions-row button { min-height:32px; padding:6px 12px; }
+#scan_box .scan-actions-row .scan-selected { opacity:1; outline:2px solid #164d82; outline-offset:2px; }
+#scan-mode-status { display:inline-block; margin:5px 0; color:#174b84; }
+
+.auto-scan-controls { display:inline-flex; align-items:center; gap:7px; }
+.auto-scan-controls label { margin:0; white-space:nowrap; }
+#scan-interval { width:5em; padding:3px 5px; }

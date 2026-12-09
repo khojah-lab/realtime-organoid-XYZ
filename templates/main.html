@@ -155,22 +155,22 @@
 
     <!-- 6-WELL SCAN & LANDMARK VERIFICATION (flat) -->
     <div id="scan_box" class="needs-control">
-        <section aria-label="Manual scan">
-            <div class="scan-actions-row" role="group" aria-label="Run one scan">
+        <section aria-label="Scan controls">
+            <div class="scan-actions-row" role="group" aria-label="Scan actions">
                 <button class="scannowbutton" id="scannowbtn" type="button">▶ Scan 6 wells once</button>
+                <div class="auto-scan-controls">
+                    <button id="schedule-start" type="submit" form="scan-schedule-form" disabled>▶ Auto Scan</button>
+                    <label>Every <input id="scan-interval" form="scan-schedule-form" required type="number" name="interval" min="1" max="1440" value="60" disabled> min</label>
+                </div>
                 <button class="stop-scan-btn" id="btn-stop-scan" type="button" disabled>■ Stop Scan</button>
-                <span class="scan-meta-inline">Last scan: <span id="scan_last">Loading…</span></span>
+
             </div>
-            <div role="status"><strong id="scan-mode-status"></strong><span id="scan_progress"></span></div>
+            <div role="status"><strong id="scan-mode-status">Loading scan status…</strong> <span id="scan_progress"></span></div>
+            <span class="scan-meta-inline">Last manual scan: <span id="scan_last">Loading…</span></span>
         </section>
-        <section class="scan-schedule" aria-labelledby="schedule-title">
-            <h3 id="schedule-title">Automatic 6-well scans</h3>
+        <section class="scan-schedule" aria-label="Automatic scan schedule">
             <form id="scan-schedule-form">
                 <fieldset disabled>
-                    <div class="schedule-bar">
-                        <label>Scan every <input required type="number" name="interval" min="1" max="1440" value="60"> minutes</label>
-                        <button id="schedule-start" type="submit">Start Auto Scan</button>
-                    </div>
                     <details class="schedule-settings">
                         <summary>Schedule settings <small>Pacific Time</small></summary>
                         <div class="schedule-choice"><label>Start <select name="start_mode"><option value="default">Now</option><option value="scheduled">Scheduled time</option></select></label>
@@ -187,7 +187,6 @@
             </div>
             <div class="scan-meta-inline" id="schedule-counts" hidden></div>
             <div id="scheduled-progress" role="status"></div>
-            <button type="button" id="schedule-cancel" hidden>Stop Auto Scan</button>
             <span id="schedule-feedback" role="status"></span>
             <div class="scan-meta-inline">Last scheduled scan: <span id="scheduled-scan-last">Loading…</span></div>
         </section>
