@@ -4,7 +4,7 @@ import re
 from functools import lru_cache
 from time import monotonic
 
-PATTERN = re.compile(r"manual_(\d{8}_\d{6})_\d{3}(?:_x-?\d+_y-?\d+_z-?\d+)?\.jpg")
+PATTERN = re.compile(r"manual_(\d{8}_\d{6})(?:_\d{3})?(?:_x-?\d+_y-?\d+_z-?\d+)?(?:_n\d{4,})?\.jpg")
 
 
 def day_of(name):

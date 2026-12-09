@@ -32,7 +32,7 @@ from services.stage_navigator import get_navigator
 from services.telemetry import emit_socket_event, log_event
 
 MANUAL_CAPTURE_NAME = re.compile(
-    r"^manual_(?P<stamp>\d{8}_\d{6})_(?P<ms>\d{3})(?:_x(?P<x>-?\d+)_y(?P<y>-?\d+)_z(?P<z>-?\d+))?\.jpg$"
+    r"^manual_(?P<stamp>\d{8}_\d{6})(?:_(?P<ms>\d{3}))?(?:_x(?P<x>-?\d+)_y(?P<y>-?\d+)_z(?P<z>-?\d+))?(?:_n\d{4,})?\.jpg$"
 )
 STAMP_FORMAT = "%Y%m%d_%H%M%S"
 THUMBNAIL_WIDTH = 320
@@ -125,16 +125,6 @@ def create_manual_capture_blueprint(
             "thumb_url": f"/manual_captures/image/{name}?thumb=1",
         }
 
-    def _format_name(dt: datetime.datetime, pos: dict | None) -> str:
-        ms = dt.microsecond // 1000
-        base = f"manual_{dt.strftime(STAMP_FORMAT)}_{ms:03d}"
-        if isinstance(pos, dict) and all(k in pos for k in ("x", "y", "z")):
-            try:
-                return f"{base}_x{int(pos['x'])}_y{int(pos['y'])}_z{int(pos['z'])}.jpg"
-            except (TypeError, ValueError):
-                pass
-        return f"{base}.jpg"
-
     @blueprint.route("/manual_capture", methods=["POST"])
     def manual_capture():
         """Capture a single fresh frame from the camera and save it to `manual_dir`."""
@@ -169,17 +159,15 @@ def create_manual_capture_blueprint(
 
         jpeg_bytes = encoded.tobytes()
         now = datetime.datetime.now(LA_TZ)
-        name = _format_name(now, position)
-        target_path = root_dir / name
-
-        # Guard against rare same-millisecond collision
-        while target_path.exists():
-            now += datetime.timedelta(milliseconds=1)
-            name = _format_name(now, position)
-            target_path = root_dir / name
-
+        base = f"manual_{now.strftime(STAMP_FORMAT)}"
         try:
-            _atomic_write_bytes(target_path, jpeg_bytes)
+            with meta_lock:
+                name = base + ".jpg"
+                sequence = 1
+                while (root_dir / name).exists():
+                    sequence += 1
+                    name = f"{base}_n{sequence:04d}.jpg"
+                _atomic_write_bytes(root_dir / name, jpeg_bytes)
         except OSError as exc:
             log_event(f"CAPTURE_MANUAL_ERROR Save failed: {exc}")
             return jsonify({"error": "Could not save captured image to disk."}), 500

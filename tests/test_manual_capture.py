@@ -48,8 +48,7 @@ class ManualCaptureTests(unittest.TestCase):
             self.assertEqual(resp.status_code, 201)
             capture = resp.get_json()["capture"]
 
-            self.assertTrue(capture["name"].startswith("manual_"))
-            self.assertTrue(capture["name"].endswith(".jpg"))
+            self.assertRegex(capture["name"], r"^manual_\d{8}_\d{6}\.jpg$")
             self.assertEqual(capture["label"], "well A1 focus")
             self.assertEqual(capture["position"], {"x": 100, "y": -50, "z": 25})
             self.assertGreater(capture["bytes"], 0)

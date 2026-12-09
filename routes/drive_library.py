@@ -27,7 +27,7 @@ _DAY_CACHE_MAX = 72
 _thumb_locks: dict[tuple[str, str], RLock] = {}
 _thumb_cache: OrderedDict[tuple[str, str], bytes] = OrderedDict()
 _THUMB_CACHE_MAX = 320
-_stamp = re.compile(r"(?<!\d)(\d{8})_(\d{6})(?:_\d+)?(?:_x-?\d+_y-?\d+_z-?\d+)?(?=\.jpe?g$)", re.I)
+_stamp = re.compile(r"(?<!\d)(\d{8})_(\d{6})(?:_\d+)?(?:_x-?\d+_y-?\d+_z-?\d+)?(?:_n\d{4,})?(?=\.jpe?g$)", re.I)
 _alias = {"top_center": "top_middle", "bottom_center": "bottom_middle"}
 
 
