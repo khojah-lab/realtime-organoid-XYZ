@@ -56,7 +56,7 @@ def explorer_page():
 def explorer_manifest():
     """Return the compact longitudinal manifest (geometry, scans, activity scores)."""
     idx = get_explorer_index()
-    manifest = idx.get_manifest(auto_build=True)
+    manifest = idx.build(check_changes=True)
     resp = jsonify(manifest)
     resp.headers["Cache-Control"] = "no-cache"
     return resp

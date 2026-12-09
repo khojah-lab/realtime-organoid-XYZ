@@ -23,6 +23,7 @@ Architecture:
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -205,6 +206,7 @@ class ExplorerIndex:
         self.image_dir = Path(image_dir) if image_dir is not None else default_img
         self.cache_dir = Path(cache_dir) if cache_dir is not None else default_cache
         self.scan_gap_minutes = max(1, int(scan_gap_minutes))
+        self._source_revision = None
         self._lock = threading.RLock()
         self._manifest: dict[str, Any] | None = None
         # Lookup: scan_id -> well -> "x,y" -> Path
@@ -241,16 +243,23 @@ class ExplorerIndex:
                     ts = datetime.datetime.strptime(m.group("ts"), "%Y%m%d_%H%M%S")
                 except ValueError:
                     continue
+                path = Path(root) / fname
+                try:
+                    stat = path.stat()
+                except FileNotFoundError:
+                    continue
                 records.append({
                     "well": well,
                     "x": int(m.group("x")),
                     "y": int(m.group("y")),
                     "coord_key": f"{int(m.group('x'))},{int(m.group('y'))}",
                     "ts": ts,
-                    "path": Path(root) / fname,
+                    "path": path,
+                    "mtime_ns": stat.st_mtime_ns,
+                    "size": stat.st_size,
                 })
 
-        records.sort(key=lambda r: r["ts"])
+        records.sort(key=lambda r: (r["ts"], r["path"]))
         return records
 
     def _group_into_scans(self, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -294,15 +303,26 @@ class ExplorerIndex:
 
         return scans
 
-    def build(self, *, force: bool = False) -> dict[str, Any]:
+    @staticmethod
+    def _revision(records):
+        digest = hashlib.sha256()
+        for record in records:
+            entry = [str(record["path"]), record["mtime_ns"], record["size"]]
+            digest.update(json.dumps(entry).encode("utf-8"))
+        return digest.hexdigest()
+
+    def build(self, *, force: bool = False, check_changes: bool = False) -> dict[str, Any]:
         """Index image_dir, build missing Tier 1/2 mosaics, compute activity scores, save manifest."""
         with self._lock:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             (self.cache_dir / "plates").mkdir(parents=True, exist_ok=True)
             (self.cache_dir / "wells").mkdir(parents=True, exist_ok=True)
 
-            geometry = build_plate_geometry()
             records = self._scan_image_files()
+            revision = self._revision(records)
+            if check_changes and not force and self._manifest is not None and revision == self._source_revision:
+                return self._manifest
+            geometry = build_plate_geometry()
             scans = self._group_into_scans(records)
 
             tile_paths: dict[str, dict[str, dict[str, Path]]] = {}
@@ -325,6 +345,9 @@ class ExplorerIndex:
                 scan_well_dir = self.cache_dir / "wells" / scan_id
                 scan_well_dir.mkdir(parents=True, exist_ok=True)
 
+                scan_revision = self._revision(scan["records"])
+                marker = scan_well_dir / "source-revision"
+                changed = force or not marker.exists() or marker.read_text() != scan_revision
                 per_well: dict[str, dict[str, Path]] = {w: {} for w in PLATE_LAYOUT_WELLS}
                 for rec in scan["records"]:
                     per_well[rec["well"]][rec["coord_key"]] = rec["path"]
@@ -339,7 +362,7 @@ class ExplorerIndex:
                     well_counts[well] = len(present_map)
                     well_available_coords[well] = list(present_map.keys())
                     w_path = self.well_mosaic_path(scan_id, well)
-                    need_well_build = force or not w_path.exists()
+                    need_well_build = changed or not w_path.exists()
 
                     if need_well_build:
                         canvas = np.full((atlas_h, atlas_w, 3), (14, 15, 20), dtype=np.uint8)
@@ -400,7 +423,7 @@ class ExplorerIndex:
 
                 # Build Tier 1 plate mosaic (2x3)
                 p_path = self.plate_mosaic_path(scan_id)
-                if force or not p_path.exists():
+                if changed or not p_path.exists():
                     pw = 3 * PLATE_WELL_PX + 4 * PLATE_PAD_PX
                     ph = 2 * PLATE_WELL_PX + 3 * PLATE_PAD_PX
                     plate_canvas = np.full((ph, pw, 3), (12, 14, 19), dtype=np.uint8)
@@ -424,7 +447,10 @@ class ExplorerIndex:
                         )
                     cv2.imwrite(str(p_path), plate_canvas, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
+                if changed:
+                    marker.write_text(scan_revision)
                 manifest_scans.append({
+                    "revision": scan_revision,
                     "index": scan["index"],
                     "scan_id": scan_id,
                     "timestamp": scan["timestamp"],
@@ -490,6 +516,7 @@ class ExplorerIndex:
             tmp_path.replace(self.manifest_path)
 
             self._tile_paths = tile_paths
+            self._source_revision = revision
             self._manifest = manifest
             return manifest
 
