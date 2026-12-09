@@ -153,14 +153,14 @@
             <!-- 6-WELL SCAN & LANDMARK VERIFICATION (flat) -->
             <div id="scan_box" class="needs-control">
                 <div class="scan-actions-row" role="group" aria-label="Run one scan">
-                    <button class="scannowbutton" id="scannowbtn" type="button">▶ 6-Well Scan</button>
+                    <button class="scannowbutton" id="scannowbtn" type="button">▶ Scan 6 wells once</button>
                     <button class="stop-scan-btn" id="btn-stop-scan" type="button" disabled>■ Stop Scan</button>
                     <span class="scan-meta-inline">Last scan: <span id="scan_last">Loading…</span></span>
                 </div>
                 <div role="status"><strong id="scan-mode-status"></strong><span id="scan_progress"></span></div>
 
                 <details class="scan-schedule" aria-labelledby="schedule-title">
-                    <summary id="schedule-title">Schedule automatic scans</summary>
+                    <summary id="schedule-title">Automatic 6-well scans</summary>
                     <div class="scan-meta-inline" style="margin-top:6px;">Last scheduled scan: <span id="scheduled-scan-last">Loading…</span></div>
                     <form id="scan-schedule-form">
                         <fieldset disabled>
@@ -169,10 +169,13 @@
                                     <input required type="number" name="interval" min="1" max="1440" step="1">
                                 </label>
                             </div>
-                            <div class="schedule-options">
-                                <button id="schedule-start" type="submit">Start automatic scans</button>
-                                <details id="schedule-advanced">
-                                    <summary>Advanced: dates and times</summary>
+                            <label for="schedule-mode">First scan</label>
+                            <select id="schedule-mode">
+                                <option value="now">Start now</option>
+                                <option value="window">Use dates and times</option>
+                            </select>
+                            <div id="schedule-window" hidden>
+                                <small>Schedule times are in Los Angeles time.</small>
                                     <div class="scan-schedule-fields">
                                         <label>Start date <input type="date" name="start_date"></label>
                                         <label>End date <input type="date" name="end_date"></label>
@@ -181,10 +184,9 @@
                                         <label>Start time <input type="time" name="start"></label>
                                         <label>End time <input type="time" name="end"></label>
                                     </div>
-                                    <small>Optional daily window in Los Angeles time.</small>
-                                    <button type="button" id="schedule-clear-window">Clear dates and times</button>
-                                </details>
                             </div>
+                            <p id="schedule-preview" aria-live="polite"></p>
+                            <button id="schedule-start" type="submit">Start repeating scans now</button>
                         </fieldset>
                     </form>
                     <div id="schedule-active" hidden>

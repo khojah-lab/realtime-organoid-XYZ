@@ -132,6 +132,7 @@ function renderSchedule(settings) {
     scheduleFields.start.value = useWindow && settings.wait_for_start !== false ? settings.start : "";
     scheduleFields.end.value = useWindow ? settings.end : "";
     scheduleFields.interval.value = settings.interval;
+    $("#schedule-mode").val(useWindow ? "window" : "now");
     updateStartLabel();
     scheduleForm.hidden = settings.enabled;
     $("#schedule-active").prop("hidden", !settings.enabled);
@@ -159,26 +160,34 @@ function submitSchedule(settings) {
 }
 
 function updateStartLabel() {
-    var n = scheduleFields.interval.valueAsNumber;
-    var prefix = "Scan now, then every ";
-    if (scheduleFields.start.value) prefix = "Start at " + scheduleFields.start.value + ", then every ";
-    else if (scheduleFields.start_date.value || scheduleFields.end_date.value || scheduleFields.end.value) prefix = "Start within window, then every ";
-    $("#schedule-start").text(scheduleFields.interval.validity.valid
-        ? prefix + n + (n === 1 ? " minute" : " minutes")
-        : "Start automatic scans");
+    var windowed = $("#schedule-mode").val() === "window";
+    var f = scheduleFields;
+    $("#schedule-window").prop("hidden", !windowed).find("input").prop("disabled", !windowed);
+    var message = "First scan starts immediately.";
+    var error = "";
+    if (windowed) {
+        var now = new Date();
+        var parts = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Los_Angeles",
+            year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
+            hourCycle:"h23"}).formatToParts(now);
+        var local = Object.fromEntries(parts.map(p => [p.type, p.value]));
+        var today = local.year + "-" + local.month + "-" + local.day;
+        var time = local.hour + ":" + local.minute;
+        if (!(f.start.value || f.end.value || f.start_date.value || f.end_date.value))
+            error = "Choose a date or time, or select Start now.";
+        else if (f.end_date.value && (f.end_date.value < today ||
+                 (f.end_date.value === today && f.start.value && f.start.value < time)))
+            error = "This schedule has ended. Change the dates or select Start now.";
+        message = f.start.value ? "First scan waits for the next eligible " + f.start.value + " in Los Angeles."
+            : "First scan starts when the selected window is open.";
+    }
+    $("#schedule-preview").text(error || message);
+    $("#schedule-start").text(windowed ? "Enable schedule" : "Start repeating scans now").prop("disabled", Boolean(error));
 }
-window.addEventListener("pageshow", function() {
-    document.getElementById("schedule-advanced").open = false;
-});
-$("#schedule-clear-window").on("click", function() {
-    ["start_date", "end_date", "start", "end"].forEach(function(name) {
-        scheduleFields[name].value = "";
-    });
-    scheduleFields.end_date.min = "";
+$(scheduleForm).on("input change", function() {
+    scheduleFeedback.text("");
     updateStartLabel();
-    scheduleFeedback.text("Dates and times cleared. Start automatic scans to use only the interval.");
 });
-$(scheduleForm).on("input", updateStartLabel);
 socket.on("scan_schedule", renderSchedule);
 $(scheduleFields.start_date).on("input", function() {
     scheduleFields.end_date.min = this.value;
@@ -192,12 +201,14 @@ $(scheduleForm).on("submit", function(event) {
         end: scheduleFields.end.value, interval: scheduleFields.interval.valueAsNumber};
     settings.start_date = scheduleFields.start_date.value;
     settings.end_date = scheduleFields.end_date.value;
-    if (settings.start_date || settings.end_date || settings.start || settings.end) {
+    updateStartLabel();
+    if ($("#schedule-start").prop("disabled")) return;
+    if ($("#schedule-mode").val() === "window") {
         settings.wait_for_start = Boolean(settings.start);
         settings.start = settings.start || "00:00";
         settings.end = settings.end || "23:59";
     } else {
-        settings.timing = "interval";
+        settings = {enabled:true, mode:"six_chamber", timing:"interval", interval:settings.interval};
     }
     submitSchedule(settings);
 });
