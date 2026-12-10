@@ -22,7 +22,7 @@ class HomeXYTests(unittest.TestCase):
             "x": {"max_to_switch_steps": 800, "max_off_switch_steps": 95},
             "y": {"max_to_switch_steps": 900, "max_off_switch_steps": 85},
         }))
-        env = patch.dict(os.environ, XYZ_HOME_X_SEEK_STEPS="80", XYZ_HOME_Y_SEEK_STEPS="60",
+        env = patch.dict(os.environ, clear=True, XYZ_HOME_X_SEEK_STEPS="80", XYZ_HOME_Y_SEEK_STEPS="60",
                          XYZ_HOME_X_RELEASE_STEPS="60", XYZ_HOME_Y_RELEASE_STEPS="50")
         env.start()
         self.addCleanup(env.stop)
@@ -56,6 +56,17 @@ class HomeXYTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             home_xy(self.nav, self.cancel, move)
         move.assert_not_called()
+
+    def test_service_measurements_without_file(self):
+        self.profile.unlink()
+        with patch.dict(os.environ, XYZ_STAGE_X_MAX_TO_SWITCH_STEPS="700",
+                        XYZ_STAGE_X_MAX_OFF_SWITCH_STEPS="38",
+                        XYZ_STAGE_Y_MAX_TO_SWITCH_STEPS="600",
+                        XYZ_STAGE_Y_MAX_OFF_SWITCH_STEPS="42"):
+            move = Mock()
+            home_xy(self.nav, self.cancel, move)
+            self.assertEqual([call.args[1:4] for call in move.call_args_list],
+                             [("x", 700, 38), ("y", 600, 42)])
 
     def test_release_edge_is_final_stop(self):
         for start in (0, 4):

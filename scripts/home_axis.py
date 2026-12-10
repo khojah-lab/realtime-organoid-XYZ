@@ -1,6 +1,7 @@
 """Standalone single-axis homing on the Pi. Stop xyz.service before running this tool."""
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -96,6 +97,22 @@ def load_homing_travel(path):
     """Read the installed stage's measured motion envelope before moving either axis."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        limits = {}
+        for axis in ("x", "y"):
+            bounds = []
+            for field in ("MAX_TO_SWITCH_STEPS", "MAX_OFF_SWITCH_STEPS"):
+                key = f"XYZ_STAGE_{axis.upper()}_{field}"
+                try:
+                    value = int(os.environ[key])
+                    if value <= 0:
+                        raise ValueError
+                except (KeyError, ValueError) as exc:
+                    raise ValueError(f"Set {key} to a measured positive step count "
+                                     f"or provide {path}.") from exc
+                bounds.append(value)
+            limits[axis] = tuple(bounds)
+        return limits
     except (OSError, ValueError) as exc:
         raise ValueError(f"Home XY needs measured stage travel in {path}: {exc}") from exc
     limits = {}
