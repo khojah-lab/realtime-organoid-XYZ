@@ -1,6 +1,6 @@
 """Standalone single-axis homing on the Pi. Stop xyz.service before running this tool."""
 import argparse
-import os
+import json
 import sys
 import time
 from pathlib import Path
@@ -47,7 +47,6 @@ def motor_direction(axis, sign, stepper):
 
 
 def home_stage_axis(nav, axis, seek, release, check_stop, *, release_origin=False):
-    import json
     from contextlib import ExitStack
     from config import LIMIT_SWITCH_LR, LIMIT_SWITCH_UD
     from hardware import gpio_control as pins, stepper_motors as motors
@@ -93,29 +92,38 @@ def home_stage_axis(nav, axis, seek, release, check_stop, *, release_origin=Fals
         return final_position
 
 
+def load_homing_travel(path):
+    """Read the installed stage's measured motion envelope before moving either axis."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Home XY needs measured stage travel in {path}: {exc}") from exc
+    limits = {}
+    for axis in ("x", "y"):
+        axis_data = data.get(axis) if isinstance(data, dict) else None
+        if not isinstance(axis_data, dict):
+            raise ValueError(f"Missing {axis.upper()} travel measurements in {path}")
+        for field in ("max_to_switch_steps", "max_off_switch_steps"):
+            value = axis_data.get(field)
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{path}: {axis}.{field} must be a measured positive integer")
+        limits[axis] = (axis_data["max_to_switch_steps"], axis_data["max_off_switch_steps"])
+    return limits
+
+
 def home_xy(nav, cancel, move=home_stage_axis):
     def check_stop():
         if cancel.is_set():
             raise RuntimeError("Home XY stopped.")
 
     with nav._lock:
-        limits, releases = {}, {}
-        for axis in ("x", "y"):
-            prefix = f"XYZ_HOME_{axis.upper()}"
-            try:
-                limits[axis] = int(os.environ[prefix + "_SEEK_STEPS"])
-                releases[axis] = int(os.environ[prefix + "_RELEASE_STEPS"])
-            except (KeyError, ValueError) as exc:
-                raise ValueError(f"Configure measured {prefix}_SEEK_STEPS and measured "
-                                 f"{prefix}_RELEASE_STEPS before homing.") from exc
-            if min(limits[axis], releases[axis]) < 1:
-                raise ValueError(f"{prefix} seek and release limits must be positive")
-
+        limits = load_homing_travel(nav.state_path.with_name("homing_travel.json"))
         nav.state["position_uncertain"] = True
         nav.save_state()
         for axis in ("x", "y"):
             check_stop()
-            move(nav, axis, limits[axis], releases[axis], check_stop, release_origin=True)
+            max_to_switch, max_off_switch = limits[axis]
+            move(nav, axis, max_to_switch, max_off_switch, check_stop, release_origin=True)
         check_stop()
         nav.pos.update(x=0, y=0)
         nav.state["position_uncertain"] = False
