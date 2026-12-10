@@ -1,5 +1,6 @@
 """Standalone single-axis homing on the Pi. Stop xyz.service before running this tool."""
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -93,11 +94,29 @@ def home_xy(nav, cancel, move=home_stage_axis):
             raise RuntimeError("Home XY stopped.")
 
     with nav._lock:
-        if nav.pos["x"] != 2747 or nav.pos["y"] != 766:
-            raise ValueError("Near-switch test requires the measured start X=2747, Y=766.")
-        for axis, seek, release in (("x", 130, 60), ("y", 70, 80)):
+        limits, origins = {}, {}
+        for axis in ("x", "y"):
+            prefix = f"XYZ_HOME_{axis.upper()}"
+            try:
+                limits[axis] = int(os.environ[prefix + "_SEEK_STEPS"])
+                origins[axis] = int(os.environ[prefix + "_EDGE_MAP_STEPS"])
+            except (KeyError, ValueError) as exc:
+                raise ValueError(f"Configure measured {prefix}_SEEK_STEPS and calibrated "
+                                 f"{prefix}_EDGE_MAP_STEPS before homing.") from exc
+            if limits[axis] < 1:
+                raise ValueError(f"{prefix}_SEEK_STEPS must be positive")
+
+        nav.state["position_uncertain"] = True
+        nav.save_state()
+        position = {}
+        for axis, release in (("x", 60), ("y", 80)):
             check_stop()
-            move(nav, axis, seek, release, check_stop)
+            offset = move(nav, axis, limits[axis], release, check_stop)
+            position[axis] = origins[axis] + offset
+        check_stop()
+        nav.pos.update(position)
+        nav.state["position_uncertain"] = False
+        nav.save_state()
 
 
 def main(axis):
