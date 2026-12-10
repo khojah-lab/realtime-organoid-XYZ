@@ -69,13 +69,13 @@ class HomeXYTests(unittest.TestCase):
                              [("x", 700, 38), ("y", 600, 42)])
 
     def test_release_edge_is_final_stop(self):
-        for start in (0, 4):
+        for start in (0, 4, 10, 13):
             position = [start]
             steps = []
             def step(direction):
                 position[0] += direction
                 steps.append(direction)
-            result = home_axis(lambda: position[0] <= 0, step, 10, 10, lambda _: None,
+            result = home_axis(lambda: position[0] <= 0, step, 15, 10, lambda _: None,
                       pin=17, release_origin=True)
             self.assertEqual(steps, [-1] * start + [1])
             self.assertEqual(result, (1 - start, 0))

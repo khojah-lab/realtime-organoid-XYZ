@@ -11,23 +11,31 @@ def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin
     """Return (signed travel to the repeatable switch edge, final machine coordinate)."""
     travel = 0
 
-    def move_until(direction, target, budget, delay):
+    def move_until(direction, target, budget, delay, batch_size=1):
         nonlocal travel
-        for count in range(budget + 1):
-            if pressed() == target:
-                sleep(0.03)
-                if pressed() == target:
+
+        def at_target():
+            if pressed() != target:
+                return False
+            sleep(0.03)
+            return pressed() == target
+
+        count = 0
+        while count < budget:
+            for _ in range(min(batch_size, budget - count)):
+                if at_target():
                     return count
-            if count == budget:
-                break
-            step(direction)
-            travel += direction
-            sleep(delay)
+                step(direction)
+                count += 1
+                travel += direction
+                sleep(delay)
+        if at_target():
+            return count
         action = "trigger" if target else "release"
         raise RuntimeError(f"GPIO{pin} did not {action} within {budget} steps")
 
     if release_origin:
-        move_until(-1, True, seek_limit, 0.01)
+        move_until(-1, True, seek_limit, 0.01, batch_size=10)
         move_until(1, False, release_limit, 0.03)
         return travel, 0
 
