@@ -54,6 +54,18 @@ $("#btn-nav-zero").click(function() {
     });
 });
 
+$("#btn-home-xy").click(function() {
+    var button = $(this).prop("disabled", true);
+    var status = $("#nav-stop-status").text("Homing X, then Y...");
+    $.post("/nav/home_xy").done(function() {
+        status.text("XY homed. Both switches released.");
+    }).fail(function(xhr) {
+        status.text((xhr.responseJSON || {}).error || "Home XY result unavailable.");
+    }).always(function() {
+        button.prop("disabled", false);
+    });
+});
+
 $("#btn-nav-stop").click(function() {
     var status = $("#nav-stop-status").text("Stopping...");
     $.post("/nav/stop").done(function(result) {

@@ -287,6 +287,35 @@ def nav_stop():
     return jsonify(status="stopped" if finished.wait(timeout=2) else "stopping")
 
 
+@motion_bp.post("/nav/home_xy")
+def nav_home_xy():
+    from scripts.home_axis import home_xy
+
+    global active_goto
+    cancel, finished = threading.Event(), threading.Event()
+    with ExitStack() as held:
+        if not reserve_autofocus():
+            return jsonify(error="Scan or autofocus in progress."), 409
+        held.callback(autofocus_lock.release)
+        for lock in axis_locks.values():
+            if not lock.acquire(blocking=False):
+                return jsonify(error="Stage is busy."), 409
+            held.callback(lock.release)
+        with nav_move_lock:
+            if active_goto is not None:
+                return jsonify(error="Stage is moving."), 409
+            active_goto = (cancel, finished)
+        try:
+            home_xy(get_navigator(), cancel)
+            return jsonify(status="homed")
+        except (RuntimeError, OSError, ValueError) as exc:
+            return jsonify(error=str(exc)), 409
+        finally:
+            with nav_move_lock:
+                active_goto = None
+                finished.set()
+
+
 @motion_bp.route("/nav/goto", methods=["POST"])
 def nav_goto():
     """Move stage to a named bookmark or explicit (x, y) coordinates in a background thread."""
