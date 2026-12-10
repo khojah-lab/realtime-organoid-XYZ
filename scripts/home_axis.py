@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 
-def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin):
+def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin, release_origin=False):
     """Return (signed travel to the repeatable switch edge, final machine coordinate)."""
     travel = 0
 
@@ -25,6 +25,12 @@ def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin
         action = "trigger" if target else "release"
         raise RuntimeError(f"GPIO{pin} did not {action} within {budget} steps")
 
+    if release_origin:
+        move_until(-1, True, seek_limit, 0.01)
+        edge = travel
+        released = move_until(1, False, release_limit, 0.02)
+        return edge, released
+
     if pressed():
         move_until(1, False, release_limit, 0.02)
     move_until(-1, True, seek_limit, 0.01)
@@ -41,7 +47,7 @@ def motor_direction(axis, sign, stepper):
     return stepper.FORWARD if sign > 0 else stepper.BACKWARD
 
 
-def home_stage_axis(nav, axis, seek, release, check_stop):
+def home_stage_axis(nav, axis, seek, release, check_stop, *, release_origin=False):
     import json
     from contextlib import ExitStack
     from config import LIMIT_SWITCH_LR, LIMIT_SWITCH_UD
@@ -73,15 +79,15 @@ def home_stage_axis(nav, axis, seek, release, check_stop):
         nav.state["in_motion"] = True
         nav.save_state()
         try:
-            edge, final_position = home_axis(pressed, step, seek, release, pin=pin)
+            edge, final_position = home_axis(pressed, step, seek, release, pin=pin, release_origin=release_origin)
         except BaseException:
             nav.state["position_uncertain"] = True
             raise
         finally:
             nav.state["in_motion"] = False
             nav.save_state()
-        record = {"gpio": pin, f"stage_{axis}_at_machine_zero": start + edge,
-                  f"machine_{axis}_after_release": final_position}
+        record = {"gpio": pin, f"stage_{axis}_at_machine_zero": (-final_position if release_origin else start + edge),
+                  f"machine_{axis}_after_release": 0 if release_origin else final_position}
         temp = reference.with_suffix(".tmp")
         temp.write_text(json.dumps(record), encoding="utf8")
         temp.replace(reference)
@@ -94,27 +100,25 @@ def home_xy(nav, cancel, move=home_stage_axis):
             raise RuntimeError("Home XY stopped.")
 
     with nav._lock:
-        limits, origins = {}, {}
+        limits, releases = {}, {}
         for axis in ("x", "y"):
             prefix = f"XYZ_HOME_{axis.upper()}"
             try:
                 limits[axis] = int(os.environ[prefix + "_SEEK_STEPS"])
-                origins[axis] = int(os.environ[prefix + "_EDGE_MAP_STEPS"])
+                releases[axis] = int(os.environ[prefix + "_RELEASE_STEPS"])
             except (KeyError, ValueError) as exc:
-                raise ValueError(f"Configure measured {prefix}_SEEK_STEPS and calibrated "
-                                 f"{prefix}_EDGE_MAP_STEPS before homing.") from exc
-            if limits[axis] < 1:
-                raise ValueError(f"{prefix}_SEEK_STEPS must be positive")
+                raise ValueError(f"Configure measured {prefix}_SEEK_STEPS and measured "
+                                 f"{prefix}_RELEASE_STEPS before homing.") from exc
+            if min(limits[axis], releases[axis]) < 1:
+                raise ValueError(f"{prefix} seek and release limits must be positive")
 
         nav.state["position_uncertain"] = True
         nav.save_state()
-        position = {}
-        for axis, release in (("x", 60), ("y", 80)):
+        for axis in ("x", "y"):
             check_stop()
-            offset = move(nav, axis, limits[axis], release, check_stop)
-            position[axis] = origins[axis] + offset
+            move(nav, axis, limits[axis], releases[axis], check_stop, release_origin=True)
         check_stop()
-        nav.pos.update(position)
+        nav.pos.update(x=0, y=0)
         nav.state["position_uncertain"] = False
         nav.save_state()
 
