@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 from config import BASE_DIR, STEP_DELAY
+from hardware.gpio_control import StageLimitError, check_negative_limit
 from hardware import stepper_motors
 from services.telemetry import emit_socket_event, log_event
 
@@ -400,6 +401,8 @@ class StageNavigator:
             for _ in range(steps):
                 if interrupted or (cancel and cancel.is_set()):
                     break
+                if sign < 0 and axis in ("x", "y"):
+                    check_negative_limit(axis)
                 for m in motors:
                     m.onestep(direction=resolved_dir, style=stepper.SINGLE)
                 completed += 1
@@ -409,6 +412,10 @@ class StageNavigator:
                     emit_socket_event("nav_state", self.get_public_state())
                     last_emit = now
                 time.sleep(self.step_delay)
+        except StageLimitError as exc:
+            log_event(f"NAV_LIMIT {exc}")
+            emit_socket_event("nav_limit", {"message": str(exc)})
+            raise
         finally:
             for m in motors:
                 try:

@@ -43,6 +43,10 @@ socket.on('nav_state', function(state) {
     updateNavUI(state);
 });
 
+socket.on("nav_limit", function (event) {
+    $("#nav-set-status").text(event.message);
+});
+
 $("#btn-nav-zero").click(function() {
     $.post("/nav/zero", function(state) {
         updateNavUI(state);

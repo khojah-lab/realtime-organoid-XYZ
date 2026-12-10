@@ -13,6 +13,7 @@ import time
 from flask import Blueprint, jsonify, request
 
 from config import DEFAULT_MANUAL_STEPS
+from hardware.gpio_control import StageLimitError
 from hardware.camera import capture_fresh_bgr_frame
 from hardware.dc_motors import (
     get_motor_states,
@@ -86,6 +87,8 @@ def start_move(axis: str, steps: int, event_name: str, delta_label: str):
                     f"{event_name:<20} {delta_label} -> (X={pos['x']:+d}, Y={pos['y']:+d}, Z={pos['z']:+d})",
                     latency_us=elapsed_us,
                 )
+        except StageLimitError:
+            return  # Navigator reported the limit and saved the partial position.
         finally:
             lock.release()
 
@@ -327,6 +330,8 @@ def nav_goto():
                 f"{event:<21}{label} -> (X={pos['x']:+d}, Y={pos['y']:+d})",
                 latency_us=elapsed_us,
             )
+        except StageLimitError:
+            return
         finally:
             with nav_move_lock:
                 finished.set()
