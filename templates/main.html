@@ -109,6 +109,11 @@
 
             <!-- Flat Step Size Row -->
             <div class="nav-step-row" role="group" aria-label="Motor steps">
+                <label class="nav-step-label" for="jog-mode">Jog mode</label>
+                <select id="jog-mode">
+                    <option value="hold" selected>Hold to repeat</option>
+                    <option value="single">One move per press</option>
+                </select>
                 <label class="nav-step-label" for="nav-tap-steps">Steps</label>
                 <input id="nav-tap-steps" type="number" min="1" max="10000" step="1" value="10" required>
                 <button type="button" class="nav-step-preset" data-steps="10">10</button>

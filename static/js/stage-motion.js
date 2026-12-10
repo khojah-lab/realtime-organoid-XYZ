@@ -109,6 +109,7 @@ $("#btn-nav-set-xy").click(function() {
 // Press moves once; holding repeats until release. The server drops a request
 // while the axis is still moving, so the repeat interval only needs to be short.
 var HOLD_REPEAT_MS = 100;
+var jogMode = document.getElementById("jog-mode");
 
 var scanRunning  = false;
 var scanOverride = false;  // user confirmed manual moves for the current scan
@@ -206,6 +207,10 @@ function bindHoldToMove(buttonId, url) {
     $(buttonId).on("pointerdown", function(event) {
         if (event.button !== 0 || repeatTimer !== null) return;
         if (!tapStepsInput.reportValidity()) return;
+        if (jogMode.value === "single") {
+            $.post(url, moveParams(tapStepsInput.valueAsNumber, false));
+            return;
+        }
         pressSteps = tapStepsInput.valueAsNumber;
         pressStartMs = Date.now();
         burstsAccepted = 0;
@@ -214,6 +219,11 @@ function bindHoldToMove(buttonId, url) {
     });
     // Listen on window so releasing the pointer off the button still stops it
     $(window).on("pointerup pointercancel blur", stopRepeating);
+    jogMode.addEventListener("change", stopRepeating);
+    $(buttonId).on("keydown", function(event) {
+        if (jogMode.value === "single" && event.originalEvent.repeat &&
+            (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    });
     // Keyboard activation (Enter/Space) has no pointer events; detail is 0 for it
     $(buttonId).on("click", function(event) {
         if (event.detail === 0 && tapStepsInput.reportValidity()) $.post(url, moveParams(tapStepsInput.valueAsNumber, false));
