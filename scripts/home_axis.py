@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 
-def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin, first_edge=False):
+def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin, release_origin=False):
     """Return (signed travel to the repeatable switch edge, final machine coordinate)."""
     travel = 0
 
@@ -25,12 +25,16 @@ def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin
         action = "trigger" if target else "release"
         raise RuntimeError(f"GPIO{pin} did not {action} within {budget} steps")
 
+    if release_origin:
+        move_until(-1, True, seek_limit, 0.01)
+        move_until(1, False, release_limit, 0.03)
+        return travel, 0
+
     if pressed():
         move_until(1, False, release_limit, 0.02)
     move_until(-1, True, seek_limit, 0.01)
-    if not first_edge:
-        move_until(1, False, release_limit, 0.02)
-        move_until(-1, True, release_limit, 0.03)
+    move_until(1, False, release_limit, 0.02)
+    move_until(-1, True, release_limit, 0.03)
     edge = travel
     final_position = move_until(1, False, release_limit, 0.02)
     return edge, final_position
@@ -42,7 +46,7 @@ def motor_direction(axis, sign, stepper):
     return stepper.FORWARD if sign > 0 else stepper.BACKWARD
 
 
-def home_stage_axis(nav, axis, seek, release, check_stop, *, first_edge=False):
+def home_stage_axis(nav, axis, seek, release, check_stop, *, release_origin=False):
     import json
     from contextlib import ExitStack
     from config import LIMIT_SWITCH_LR, LIMIT_SWITCH_UD
@@ -74,14 +78,14 @@ def home_stage_axis(nav, axis, seek, release, check_stop, *, first_edge=False):
         nav.state["in_motion"] = True
         nav.save_state()
         try:
-            edge, final_position = home_axis(pressed, step, seek, release, pin=pin, first_edge=first_edge)
+            edge, final_position = home_axis(pressed, step, seek, release, pin=pin, release_origin=release_origin)
         except BaseException:
             nav.state["position_uncertain"] = True
             raise
         finally:
             nav.state["in_motion"] = False
             nav.save_state()
-        record = {"gpio": pin, f"stage_{axis}_at_machine_zero": (0 if first_edge else start + edge),
+        record = {"gpio": pin, f"stage_{axis}_at_machine_zero": (0 if release_origin else start + edge),
                   f"machine_{axis}_after_release": final_position}
         temp = reference.with_suffix(".tmp")
         temp.write_text(json.dumps(record), encoding="utf8")
@@ -109,12 +113,11 @@ def home_xy(nav, cancel, move=home_stage_axis):
 
         nav.state["position_uncertain"] = True
         nav.save_state()
-        offsets = {}
         for axis in ("x", "y"):
             check_stop()
-            offsets[axis] = move(nav, axis, limits[axis], releases[axis], check_stop, first_edge=True)
+            move(nav, axis, limits[axis], releases[axis], check_stop, release_origin=True)
         check_stop()
-        nav.pos.update(offsets)
+        nav.pos.update(x=0, y=0)
         nav.state["position_uncertain"] = False
         nav.save_state()
 

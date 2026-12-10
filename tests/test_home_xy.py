@@ -22,7 +22,7 @@ class HomeXYTests(unittest.TestCase):
         home_xy(self.nav, self.cancel, move)
         self.assertEqual([call.args[1:4] for call in move.call_args_list],
                          [("x", 800, 60), ("y", 900, 80)])
-        self.assertEqual(self.nav.pos, {"x": 5, "y": 7, "z": 9})
+        self.assertEqual(self.nav.pos, {"x": 0, "y": 0, "z": 9})
         self.assertFalse(self.nav.state["position_uncertain"])
 
     def test_cancel_after_x(self):
@@ -54,6 +54,6 @@ class HomeXYTests(unittest.TestCase):
                 position[0] += direction
                 steps.append(direction)
             result = home_axis(lambda: position[0] <= 0, step, 10, 10, lambda _: None,
-                      pin=17, first_edge=True)
-            self.assertEqual(steps, [1, -1, 1] if start == 0 else [-1] * start + [1])
-            self.assertEqual(result, (-start, 1))
+                      pin=17, release_origin=True)
+            self.assertEqual(steps, [-1] * start + [1])
+            self.assertEqual(result, (1 - start, 0))
