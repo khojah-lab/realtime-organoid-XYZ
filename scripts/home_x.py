@@ -1,0 +1,105 @@
+"""Standalone X homing on the Pi. Stop xyz.service before running this tool."""
+import argparse
+import sys
+import time
+from pathlib import Path
+
+
+def home_x(pressed, step, seek_limit, release_limit, sleep=time.sleep):
+    """Return (signed travel to the repeatable switch edge, final machine X)."""
+    travel = 0
+
+    def move_until(direction, target, budget, delay):
+        nonlocal travel
+        for count in range(budget + 1):
+            if pressed() == target:
+                sleep(0.03)
+                if pressed() == target:
+                    return count
+            if count == budget:
+                break
+            step(direction)
+            travel += direction
+            sleep(delay)
+        action = "trigger" if target else "release"
+        raise RuntimeError(f"GPIO17 did not {action} within {budget} steps")
+
+    if pressed():
+        move_until(1, False, release_limit, 0.02)
+    move_until(-1, True, seek_limit, 0.01)
+    move_until(1, False, release_limit, 0.02)
+    move_until(-1, True, release_limit, 0.03)
+    edge = travel
+    final_x = move_until(1, False, release_limit, 0.02)
+    return edge, final_x
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--max-seek-steps", type=int, required=True,
+                        help="Measured safe negative travel budget from the starting position")
+    parser.add_argument("--max-release-steps", type=int, required=True,
+                        help="Measured safe positive travel budget for releasing the switch")
+    args = parser.parse_args()
+    if min(args.max_seek_steps, args.max_release_steps) < 1:
+        parser.error("Both step limits must be positive")
+
+    import fcntl
+    import subprocess
+    from contextlib import ExitStack
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from config import BASE_DIR, LIMIT_SWITCH_LR
+    with ExitStack() as stack:
+        lock = stack.enter_context((BASE_DIR / ".home-x.lock").open("a"))
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = subprocess.run(["systemctl", "show", "xyz.service", "-p", "ActiveState",
+                                "--value"], check=True, capture_output=True, text=True)
+        if state.stdout.strip() != "inactive":
+            raise RuntimeError("Stop xyz.service and any other stage controller first")
+        from hardware import gpio_control as pins, stepper_motors as motors
+        from services.stage_navigator import StageNavigator
+        import json
+        nav = StageNavigator()
+        if not motors.x_motor or pins.GPIO is None:
+            raise RuntimeError("X motor and GPIO required")
+        pins.init_gpio()
+        stack.callback(pins.cleanup_gpio)
+        stack.callback(motors.x_motor.release)
+        def pressed():
+            value = pins.GPIO.input(LIMIT_SWITCH_LR)
+            if value not in (0, 1):
+                raise RuntimeError("Invalid GPIO17 reading")
+            return value == 0
+
+        def step(sign):
+            direction = motors.stepper.FORWARD if sign > 0 else motors.stepper.BACKWARD
+            motors.x_motor.onestep(direction=direction, style=motors.stepper.SINGLE)
+            nav.pos["x"] += sign
+
+        reference = nav.state_path.with_name("home_x.json")
+        reference.unlink(missing_ok=True)
+        start = nav.pos["x"]
+        nav.state["in_motion"] = True
+        nav.save_state()
+        try:
+            edge, final_x = home_x(pressed, step, args.max_seek_steps, args.max_release_steps)
+        except BaseException:
+            nav.state["position_uncertain"] = True
+            raise
+        finally:
+            nav.state["in_motion"] = False
+            nav.save_state()
+        record = {"gpio": LIMIT_SWITCH_LR, "stage_x_at_machine_zero": start + edge,
+                  "machine_x_after_release": final_x}
+        temp = reference.with_suffix(".tmp")
+        temp.write_text(json.dumps(record), encoding="utf8")
+        temp.replace(reference)
+        print(f"X homed. Switch edge = machine X 0; released at machine X +{final_x}.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, KeyboardInterrupt) as exc:
+        sys.exit(f"Home X stopped: {exc}")
