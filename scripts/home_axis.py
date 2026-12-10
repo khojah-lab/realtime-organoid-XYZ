@@ -93,9 +93,9 @@ def home_xy(nav, cancel, move=home_stage_axis):
             raise RuntimeError("Home XY stopped.")
 
     with nav._lock:
-        if nav.pos["x"] != 2747 or nav.pos["y"] != 675:
+        if nav.pos["x"] != 2747 or nav.pos["y"] != 766:
             raise ValueError("Near-switch test requires the measured start X=2747, Y=675.")
-        for axis, seek, release in (("x", 120, 60), ("y", 60, 50)):
+        for axis, seek, release in (("x", 120, 60), ("y", 70, 80)):
             check_stop()
             move(nav, axis, seek, release, check_stop)
 
