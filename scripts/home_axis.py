@@ -40,6 +40,66 @@ def motor_direction(axis, sign, stepper):
     return stepper.FORWARD if sign > 0 else stepper.BACKWARD
 
 
+def home_stage_axis(nav, axis, seek, release, check_stop):
+    import json
+    from contextlib import ExitStack
+    from config import LIMIT_SWITCH_LR, LIMIT_SWITCH_UD
+    from hardware import gpio_control as pins, stepper_motors as motors
+
+    label = axis.upper()
+    pin = LIMIT_SWITCH_LR if axis == "x" else LIMIT_SWITCH_UD
+    with ExitStack() as stack:
+        motor = motors.x_motor if axis == "x" else motors.y_motor
+        if not motor or pins.GPIO is None:
+            raise RuntimeError(f"{label} motor and GPIO required")
+        stack.callback(motor.release)
+        def pressed():
+            check_stop()
+            value = pins.GPIO.input(pin)
+            if value not in (0, 1):
+                raise RuntimeError(f"Invalid GPIO{pin} reading")
+            return value == 0
+
+        def step(sign):
+            check_stop()
+            direction = motor_direction(axis, sign, motors.stepper)
+            motor.onestep(direction=direction, style=motors.stepper.SINGLE)
+            nav.pos[axis] += sign
+
+        reference = nav.state_path.with_name(f"home_{axis}.json")
+        reference.unlink(missing_ok=True)
+        start = nav.pos[axis]
+        nav.state["in_motion"] = True
+        nav.save_state()
+        try:
+            edge, final_position = home_axis(pressed, step, seek, release, pin=pin)
+        except BaseException:
+            nav.state["position_uncertain"] = True
+            raise
+        finally:
+            nav.state["in_motion"] = False
+            nav.save_state()
+        record = {"gpio": pin, f"stage_{axis}_at_machine_zero": start + edge,
+                  f"machine_{axis}_after_release": final_position}
+        temp = reference.with_suffix(".tmp")
+        temp.write_text(json.dumps(record), encoding="utf8")
+        temp.replace(reference)
+        return final_position
+
+
+def home_xy(nav, cancel, move=home_stage_axis):
+    def check_stop():
+        if cancel.is_set():
+            raise RuntimeError("Home XY stopped.")
+
+    with nav._lock:
+        if nav.pos["x"] != 2747 or nav.pos["y"] != 675:
+            raise ValueError("Near-switch test requires the measured start X=2747, Y=675.")
+        for axis, seek, release in (("x", 80, 60), ("y", 60, 50)):
+            check_stop()
+            move(nav, axis, seek, release, check_stop)
+
+
 def main(axis):
     if axis not in ('x', 'y'):
         raise ValueError('Unknown homing axis')
@@ -58,8 +118,7 @@ def main(axis):
     from contextlib import ExitStack
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from config import BASE_DIR, LIMIT_SWITCH_LR, LIMIT_SWITCH_UD
-    pin = LIMIT_SWITCH_LR if axis == "x" else LIMIT_SWITCH_UD
+    from config import BASE_DIR
     with ExitStack() as stack:
         lock = stack.enter_context((BASE_DIR / ".home-x.lock").open("a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -67,45 +126,12 @@ def main(axis):
                                 "--value"], check=True, capture_output=True, text=True)
         if state.stdout.strip() != "inactive":
             raise RuntimeError("Stop xyz.service and any other stage controller first")
-        from hardware import gpio_control as pins, stepper_motors as motors
+        from hardware import gpio_control as pins
         from services.stage_navigator import StageNavigator
-        import json
         nav = StageNavigator()
-        motor = motors.x_motor if axis == "x" else motors.y_motor
-        if not motor or pins.GPIO is None:
-            raise RuntimeError(f"{label} motor and GPIO required")
         pins.init_gpio()
         stack.callback(pins.cleanup_gpio)
-        stack.callback(motor.release)
-        def pressed():
-            value = pins.GPIO.input(pin)
-            if value not in (0, 1):
-                raise RuntimeError(f"Invalid GPIO{pin} reading")
-            return value == 0
-
-        def step(sign):
-            direction = motor_direction(axis, sign, motors.stepper)
-            motor.onestep(direction=direction, style=motors.stepper.SINGLE)
-            nav.pos[axis] += sign
-
-        reference = nav.state_path.with_name(f"home_{axis}.json")
-        reference.unlink(missing_ok=True)
-        start = nav.pos[axis]
-        nav.state["in_motion"] = True
-        nav.save_state()
-        try:
-            edge, final_position = home_axis(pressed, step, args.max_seek_steps, args.max_release_steps, pin=pin)
-        except BaseException:
-            nav.state["position_uncertain"] = True
-            raise
-        finally:
-            nav.state["in_motion"] = False
-            nav.save_state()
-        record = {"gpio": pin, f"stage_{axis}_at_machine_zero": start + edge,
-                  f"machine_{axis}_after_release": final_position}
-        temp = reference.with_suffix(".tmp")
-        temp.write_text(json.dumps(record), encoding="utf8")
-        temp.replace(reference)
+        final_position = home_stage_axis(nav, axis, args.max_seek_steps, args.max_release_steps, lambda: None)
         print(f"{label} homed. Switch edge = machine {label} 0; released at machine {label} +{final_position}.")
 
 
