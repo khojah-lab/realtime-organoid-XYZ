@@ -7,25 +7,25 @@ from scripts.home_y import home_y
 
 class HomeYTests(unittest.TestCase):
     def test_measured_window(self):
-        position = 653
+        position = 675
         active = False
 
         def step(sign):
             nonlocal position, active
             position += sign
-            if position <= 583:
+            if position <= 615:
                 active = True
-            elif position >= 673:
+            elif position >= 665:
                 active = False
 
-        edge, released = home_y(lambda: active, step, 70, 90, lambda _: None)
-        self.assertEqual((edge, released, position, active), (-70, 90, 673, False))
+        edge, released = home_y(lambda: active, step, 60, 50, lambda _: None)
+        self.assertEqual((edge, released, position, active), (-60, 50, 665, False))
 
     def test_stuck_and_missing_switch(self):
-        for active, expected in ((True, [1]*90), (False, [-1]*70)):
+        for active, expected in ((True, [1]*50), (False, [-1]*60)):
             steps = []
             with self.assertRaisesRegex(RuntimeError, "GPIO27"):
-                home_y(lambda: active, steps.append, 70, 90, lambda _: None)
+                home_y(lambda: active, steps.append, 60, 50, lambda _: None)
             self.assertEqual(steps, expected)
 
     def test_y_motor_direction(self):
