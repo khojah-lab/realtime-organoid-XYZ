@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from hardware import gpio_control
 from services import stage_navigator
 from services.stage_navigator import StageNavigator
 
@@ -76,6 +77,40 @@ class TestStageNavigatorLimits(unittest.TestCase):
             self.assertEqual(pos["x"], 0)
             pos = nav.move_to(9600, 0)
             self.assertEqual(pos["x"], 9300)
+
+    def test_endstop_counts_only_issued_steps_and_allows_retreat(self):
+        for axis, pin in (("x", 17), ("y", 27)):
+            with self.subTest(axis=axis):
+                drivers = mock.Mock()
+                motor = getattr(drivers, axis + "_motor")
+                gpio = mock.Mock(HIGH=1)
+                gpio.input.side_effect = [1, 1, 0, 0]
+                start = self.nav.pos[axis]
+                with (mock.patch.object(stage_navigator, "stepper_motors", drivers),
+                      mock.patch.object(gpio_control, "GPIO", gpio)):
+                    with self.assertRaisesRegex(gpio_control.StageLimitError, f"GPIO{pin}"):
+                        self.nav.jog_axis(axis, -5)
+                    self.assertEqual(motor.onestep.call_count, 2)
+                    motor.release.assert_called_once()
+                    restored = StageNavigator(state_path=self.state_path)
+                    self.assertEqual(restored.pos[axis], start - 2)
+                    with self.assertRaises(gpio_control.StageLimitError):
+                        self.nav.move_to(-5 if axis == "x" else self.nav.pos["x"], -5)
+                    self.assertEqual(motor.onestep.call_count, 2)
+                    self.nav.jog_axis(axis, 2)
+                    self.assertEqual(self.nav.pos[axis], start)
+                    self.assertEqual(gpio.input.call_args_list, [mock.call(pin)] * 4)
+
+    def test_negative_step_fails_closed_on_gpio_read_error(self):
+        drivers = mock.Mock()
+        gpio = mock.Mock()
+        gpio.input.side_effect = OSError("unavailable")
+        with (mock.patch.object(stage_navigator, "stepper_motors", drivers),
+              mock.patch.object(gpio_control, "GPIO", gpio)):
+            with self.assertRaisesRegex(gpio_control.StageLimitError, "cannot read GPIO17"):
+                self.nav.move_to(-2, 2)
+            drivers.x_motor.onestep.assert_not_called()
+            drivers.y_motor.onestep.assert_not_called()
 
     def test_step_axis_emits_live_intermediate_positions(self):
         class _FakeMotor:

@@ -17,6 +17,7 @@ import uuid
 from pathlib import Path
 import cv2
 import pytz
+from hardware.gpio_control import StageLimitError
 
 from config import (
     AUTO_SCAN_ENABLED,
@@ -102,7 +103,7 @@ def finish_scan_status(cancel, stopped_message, result="Failed"):
         record = f"{timestamp} · {mode} · {result}"
         scan_status["last_scan"] = record
         source = scan_status["source"]
-        if source == "scheduled" and result not in ("Stopped", "Failed"):
+        if source == "scheduled" and result and result != "Stopped" and not result.startswith("Failed"):
             scan_status["scheduled_completed"] += 1
         scan_status[f"last_{source}_scan"] = record
         for path in (_scan_record_files[source], _scan_record_dir / "last_scan.txt"):
@@ -234,6 +235,9 @@ def _run_reserved_scan(cancel):
     try:
         sid = storage_manager.begin_scan()
         result = _run_scan(sid, cancel)
+    except StageLimitError as exc:
+        result = f"Failed: {exc}"
+        scan_status["current_step"] = result
     except Exception as exc:
         scan_status["current_step"] = str(exc)
         emit_socket_event("scan_status", scan_status)
@@ -444,6 +448,9 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
             )
             return f"{captured}/{total_tiles} photos in {_format_duration(total_elapsed)}"
 
+        except StageLimitError:
+            status_label = "limit_stop"
+            raise
         finally:
             set_led(False)
             emit_socket_event("led_state", {"state": False})

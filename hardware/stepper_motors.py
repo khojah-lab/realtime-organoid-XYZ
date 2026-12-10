@@ -14,6 +14,7 @@ single MotorKit instance is created at 0x61 (preventing I2C conflicts).
 """
 
 import time
+from hardware.gpio_control import check_negative_limit
 from config import (
     Z_STEPPER_HAT_ADDR,
     XY_STEPPER_HAT_ADDR,
@@ -72,6 +73,10 @@ def do_steps(
     resolved_dir = resolve_stepper_direction(direction)
     for _ in range(steps):
         for m in motors:
+            if m is x_motor and resolved_dir == stepper.BACKWARD:
+                check_negative_limit("x")
+            elif m is y_motor and resolved_dir == stepper.FORWARD:
+                check_negative_limit("y")
             m.onestep(direction=resolved_dir, style=stepper.SINGLE)
         time.sleep(delay)
 
@@ -91,6 +96,10 @@ def move_platform(axis: str, direction, steps: int, delay: float = STEP_DELAY, *
         for _ in range(steps):
             if cancel is not None and cancel.is_set():
                 break
+            if (axis.lower() == "x" and resolved_dir == stepper.BACKWARD) or (
+                axis.lower() == "y" and resolved_dir == stepper.FORWARD
+            ):
+                check_negative_limit(axis.lower())
             motor.onestep(direction=resolved_dir, style=stepper.SINGLE)
             time.sleep(delay)
     finally:
