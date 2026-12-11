@@ -93,13 +93,13 @@
                     <div class="controls-label">Z AXIS</div>
                 </div>
 
-                <!-- LED + Autofocus + Take Picture (centered on right side) -->
-                <div class="led-controls">
-                    <button class="led-button" id="led-btn" title="Toggle LED Light">💡</button>
-                    <div class="controls-label">LED LIGHT</div>
+                <div class="capture-controls">
                     <fieldset id="focus-actions" aria-label="Focus height" disabled>
                         <button type="button" id="focus-auto" aria-describedby="focus-hint">Autofocus</button>
                         <small id="focus-hint">Keep Z in rough focus, then click Autofocus to find the best focus</small>
+                        <button type="button" id="save-height">Save Height</button>
+                        <button type="button" id="return-height" disabled>Return to Saved Height</button>
+                        <small id="saved-height-label"></small>
                         <span id="focus-status" role="status"></span>
                     </fieldset>
                     <button type="button" id="btn-manual-capture" class="manual-capture-btn">📷 Take Picture</button>

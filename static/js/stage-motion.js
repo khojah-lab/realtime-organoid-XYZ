@@ -15,6 +15,8 @@ function formatSigned(val) {
 function updateNavUI(state) {
     if (!state) return;
     if (typeof state.focus_saved === "boolean") {
+        $("#return-height").prop("disabled", state.saved_height == null);
+        $("#saved-height-label").text(state.saved_height == null ? "" : "Saved Z: " + state.saved_height);
         var actions = $("#focus-actions");
         actions.prop("disabled", !!actions.data("busy"));
     }

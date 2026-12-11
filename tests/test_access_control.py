@@ -213,7 +213,7 @@ class AccessFlowTests(unittest.TestCase):
         self.login(self.alice)
         self.alice.post("/access/acquire", headers=ORIGIN)
         self.assertEqual(self.alice.get("/up").status_code, 405)
-        self.assertEqual(self.alice.get("/led_toggle").status_code, 405)
+        self.assertEqual(self.alice.get("/nav/focus/save-height").status_code, 405)
 
     def test_post_needs_matching_origin(self):
         self.assertEqual(self.alice.post("/access/login", json={"password": PASSWORD}).status_code, 403)
