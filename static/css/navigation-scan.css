@@ -779,5 +779,52 @@
 .circular-settings .scan-config-row { align-items: end; margin: 0 0 6px; }
 .circular-settings label { display: grid; gap: 3px; }
 
-.schedule-options { display: flex; align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; }
-.schedule-options summary { cursor: pointer; padding: 4px 0; color: #174b84; }
+#schedule-mode { margin-left: 6px; padding: 4px 7px; font: inherit; }
+#schedule-window { margin-top: 10px; padding-left: 12px; border-left: 2px solid #c6d1df; }
+#schedule-preview { margin: 10px 0 6px; color: #414e61; }
+#schedule-start { padding: 5px 10px; }
+
+#schedule-title { font: bold 15px sans-serif; color: #174b84; margin: 12px 0; }
+.schedule-bar, .schedule-settings summary { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.schedule-bar input { width:5em; padding:6px; text-align:center; }
+#schedule-start { background:#1565b7; color:white; border:0; border-radius:5px; padding:9px 14px; }
+.schedule-settings { margin-top:10px; border-block:1px solid #d3dbe3; }
+.schedule-settings summary { display:list-item; cursor:pointer; padding:10px 0; }
+.schedule-settings summary small { float:right; }
+.schedule-choice { padding:6px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.schedule-choice select, .schedule-choice input { padding:5px; }
+.schedule-card { border:1px solid #d3dbe3; border-radius:5px; padding:8px 12px; margin:8px 0; }
+#schedule-summary { white-space:pre-line; }
+
+.schedule-card > summary { cursor: pointer; color: #174b84; }
+@media (min-width: 961px) {
+    .top-split { grid-template-rows: minmax(min-content, calc(100dvh - var(--access-bar-space) - 12px)); }
+    .top-split > .left-panel, .top-split > .col-flat {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+    .left-panel .feed-frame {
+        flex: 4 0 190px;
+        container-type: size;
+        display: grid;
+        place-items: center;
+    }
+    .feed-frame #camera_feed { width: min(100cqw, 100cqh); height: auto; object-fit: contain; }
+    .left-panel .controls-row { flex: 1 0 auto; align-content: center; }
+    .col-flat > .plate-map-stage { flex: 1 0 180px; }
+    .plate-map-stage #plate-map-container { position: absolute; inset: 0; }
+    .plate-map-stage .plate-map-svg { height: 100%; }
+    #scan_box .scan-schedule fieldset { margin: 0; padding: 0; }
+    #scan_box .schedule-settings { margin-top: 0; }
+}
+
+
+#scan_box .scan-actions-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#scan_box .scan-actions-row button { min-height:32px; padding:6px 12px; }
+#scan_box .scan-actions-row .scan-selected { opacity:1; outline:2px solid #164d82; outline-offset:2px; }
+#scan-mode-status { display:inline-block; margin:5px 0; color:#174b84; }
+
+.auto-scan-controls { display:inline-flex; align-items:center; gap:7px; }
+.auto-scan-controls label { margin:0; white-space:nowrap; }
+#scan-interval { width:5em; padding:3px 5px; }

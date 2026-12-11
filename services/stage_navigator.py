@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 from config import BASE_DIR, STEP_DELAY
+from hardware.gpio_control import StageLimitError, check_negative_limit
 from hardware import stepper_motors
 from services.telemetry import emit_socket_event, log_event
 
@@ -91,6 +92,7 @@ class StageNavigator:
         self.state: dict = {
             "updated_at": None,
             "focus_saved": False,
+            "saved_height": None,
             "focus_z": 0,
             "focus_score": None,
             "in_motion": False,
@@ -136,6 +138,8 @@ class StageNavigator:
                 self.state["in_motion"] = bool(loaded.get("in_motion", False))
                 self.state["position_uncertain"] = bool(loaded.get("position_uncertain", False))
                 self.state["focus_saved"] = loaded.get("focus_saved") is True
+                height = loaded.get("saved_height")
+                self.state["saved_height"] = height if type(height) is int else None
                 self.state["focus_z"] = loaded.get("focus_z", 0)
                 self.state["focus_score"] = loaded.get("focus_score")
                 self.state["updated_at"] = loaded.get("updated_at")
@@ -165,6 +169,7 @@ class StageNavigator:
                 "position_uncertain": self.state["position_uncertain"],
                 "focus_saved": self.state["focus_saved"],
                 "focus_z": self.state["focus_z"],
+                "saved_height": self.state["saved_height"],
                 "focus_score": self.state["focus_score"],
                 "current_position": dict(self.state["current_position"]),
                 "soft_limits": dict(self.state["soft_limits"]),
@@ -233,10 +238,27 @@ class StageNavigator:
     # ── Dual Coordinate Reset & Bookmarking ───────────────────
     def set_focus_zero(self):
         with self._lock:
+            if self.state["saved_height"] is not None:
+                self.state["saved_height"] -= self.pos["z"]
             self.pos["z"] = 0
             self.state.update(focus_z=0, focus_score=None)
             self.state["focus_saved"] = True
             self.save_state()
+
+    def save_height(self):
+        with self._lock:
+            if self.state["position_uncertain"]:
+                raise ValueError("Confirm the stage position before saving a height.")
+            self.state["saved_height"] = self.pos["z"]
+            self.save_state()
+
+    def return_to_saved_height(self):
+        with self._lock:
+            if self.state["saved_height"] is None:
+                raise ValueError("Save a height first.")
+            if self.state["position_uncertain"]:
+                raise ValueError("Confirm the stage position before returning to the saved height.")
+            self._step_axis("z", self.state["saved_height"] - self.pos["z"])
 
     def save_current_focus(self):
         with self._lock:
@@ -400,6 +422,8 @@ class StageNavigator:
             for _ in range(steps):
                 if interrupted or (cancel and cancel.is_set()):
                     break
+                if sign < 0 and axis in ("x", "y"):
+                    check_negative_limit(axis)
                 for m in motors:
                     m.onestep(direction=resolved_dir, style=stepper.SINGLE)
                 completed += 1
@@ -409,6 +433,10 @@ class StageNavigator:
                     emit_socket_event("nav_state", self.get_public_state())
                     last_emit = now
                 time.sleep(self.step_delay)
+        except StageLimitError as exc:
+            log_event(f"NAV_LIMIT {exc}")
+            emit_socket_event("nav_limit", {"message": str(exc)})
+            raise
         finally:
             for m in motors:
                 try:

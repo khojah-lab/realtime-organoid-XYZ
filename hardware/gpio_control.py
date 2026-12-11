@@ -41,6 +41,23 @@ def init_gpio() -> None:
     _initialized = True
 
 
+class StageLimitError(RuntimeError):
+    """A negative-axis step cannot proceed safely."""
+
+
+def check_negative_limit(axis: str) -> None:
+    """Read immediately before a negative step. A pressed switch reads LOW."""
+    pin = {"x": LIMIT_SWITCH_LR, "y": LIMIT_SWITCH_UD}[axis]
+    try:
+        if GPIO is None:
+            raise RuntimeError("GPIO unavailable")
+        value = GPIO.input(pin)
+    except Exception as exc:
+        raise StageLimitError(f"{axis.upper()}- blocked: cannot read GPIO{pin}.") from exc
+    if value != GPIO.HIGH:
+        raise StageLimitError(f"{axis.upper()}- limit active (GPIO{pin}); move {axis.upper()}+ to release.")
+
+
 def set_led(state: bool) -> bool:
     """Explicitly turn the illumination LED on (True) or off (False)."""
     global _led_state

@@ -17,6 +17,7 @@ import uuid
 from pathlib import Path
 import cv2
 import pytz
+from hardware.gpio_control import StageLimitError
 
 from config import (
     AUTO_SCAN_ENABLED,
@@ -51,6 +52,8 @@ def _load_last_scan(path):
 
 
 scan_status = {
+    "scheduled_completed": 0,
+    "scheduled_skipped": 0,
     "running":      False,
     "last_scan":    _load_last_scan(_scan_record_dir / "last_scan.txt"),
     "last_manual_scan": _load_last_scan(_scan_record_files["manual"]),
@@ -100,6 +103,8 @@ def finish_scan_status(cancel, stopped_message, result="Failed"):
         record = f"{timestamp} · {mode} · {result}"
         scan_status["last_scan"] = record
         source = scan_status["source"]
+        if source == "scheduled" and result and result != "Stopped" and not result.startswith("Failed"):
+            scan_status["scheduled_completed"] += 1
         scan_status[f"last_{source}_scan"] = record
         for path in (_scan_record_files[source], _scan_record_dir / "last_scan.txt"):
             try:
@@ -230,6 +235,9 @@ def _run_reserved_scan(cancel):
     try:
         sid = storage_manager.begin_scan()
         result = _run_scan(sid, cancel)
+    except StageLimitError as exc:
+        result = f"Failed: {exc}"
+        scan_status["current_step"] = result
     except Exception as exc:
         scan_status["current_step"] = str(exc)
         emit_socket_event("scan_status", scan_status)
@@ -440,6 +448,9 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
             )
             return f"{captured}/{total_tiles} photos in {_format_duration(total_elapsed)}"
 
+        except StageLimitError:
+            status_label = "limit_stop"
+            raise
         finally:
             set_led(False)
             emit_socket_event("led_state", {"state": False})
@@ -509,6 +520,19 @@ def validate_schedule(data):
         settings["anchor"] = anchor
     if interval_only:
         settings["timing"] = "interval"
+        for key in ("start_at", "end_at"):
+            value = data.get(key)
+            if value:
+                try:
+                    local = datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M")
+                    instant = LA_TZ.localize(local, is_dst=None)
+                except (TypeError, ValueError, pytz.InvalidTimeError):
+                    raise ValueError("Choose an unambiguous Pacific date and time.")
+                settings[key] = value
+                if key == "start_at":
+                    settings["anchor"] = int(instant.timestamp())
+                else:
+                    settings["cutoff"] = int(instant.timestamp())
     else:
         settings.update(start=data["start"], end=data["end"])
         settings["wait_for_start"] = data.get("wait_for_start", True) is True
@@ -573,6 +597,12 @@ def save_schedule(data):
     immediate = settings["enabled"] and (
         settings.get("timing") == "interval" or window_day(settings, now) is not None
     )
+    if settings["enabled"] and settings.get("start_at"):
+        if settings["anchor"] <= now.timestamp():
+            raise ValueError("Choose a future start time or select Now.")
+        immediate = False
+    if settings["enabled"] and settings.get("cutoff", float("inf")) <= max(settings["anchor"], now.timestamp()):
+        raise ValueError("End time must be later than the first scan.")
     if settings["enabled"] and settings.get("wait_for_start"):
         # Find the first eligible occurrence of the selected clock time.
         first_window = dict(settings, end=settings["start"])
@@ -596,6 +626,8 @@ def save_schedule(data):
                 raise
         elif not settings["enabled"]:
             request_scan_stop(source="scheduled")
+        if settings["enabled"]:
+            scan_status.update(scheduled_completed=0, scheduled_skipped=0)
         _schedule = settings
         _schedule_changed.notify_all()
         emit_socket_event("scan_schedule", settings)
@@ -611,7 +643,10 @@ def next_scan_time(settings, now):
         period = settings["interval"] * 60
         anchor = settings["anchor"]
         slot = max(1, int((now.timestamp() - anchor) // period) + 1)
-        return datetime.datetime.fromtimestamp(anchor + slot * period, LA_TZ)
+        target = anchor if now.timestamp() < anchor else anchor + slot * period
+        if target >= settings.get("cutoff", float("inf")):
+            return None
+        return datetime.datetime.fromtimestamp(target, LA_TZ)
 
     # On the activation day, space slots from the actual first scan.
     initial_window = None
@@ -662,6 +697,9 @@ def _scan_scheduler_loop():
             scan_status["next_scan_iso"] = due.isoformat() if due else None
             emit_socket_event("scan_status", dict(scan_status))
             if due is None:
+                if _schedule["enabled"] and _schedule.get("cutoff", 0) > now.timestamp():
+                    _schedule_changed.wait(timeout=_schedule["cutoff"] - now.timestamp())
+                    continue
                 if _schedule["enabled"]:
                     # The final eligible slot has passed. Also applies after a restart.
                     _schedule = dict(_schedule, enabled=False)
@@ -671,8 +709,10 @@ def _scan_scheduler_loop():
             if _schedule_changed.wait(timeout=max(0, due.timestamp() - time.time())):
                 continue
             try:
-                launch_scheduled_scan(_schedule)
+                if time.time() < _schedule.get("cutoff", float("inf")):
+                    launch_scheduled_scan(_schedule)
             except Exception as exc:
+                scan_status["scheduled_skipped"] += 1
                 log_event(f"Scheduled scan skipped: {exc!r}")
 
 

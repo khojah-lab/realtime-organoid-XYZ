@@ -13,6 +13,7 @@ import time
 from flask import Blueprint, jsonify, request
 
 from config import DEFAULT_MANUAL_STEPS
+from hardware.gpio_control import StageLimitError
 from hardware.camera import capture_fresh_bgr_frame
 from hardware.dc_motors import (
     get_motor_states,
@@ -86,6 +87,8 @@ def start_move(axis: str, steps: int, event_name: str, delta_label: str):
                     f"{event_name:<20} {delta_label} -> (X={pos['x']:+d}, Y={pos['y']:+d}, Z={pos['z']:+d})",
                     latency_us=elapsed_us,
                 )
+        except StageLimitError:
+            return  # Navigator reported the limit and saved the partial position.
         finally:
             lock.release()
 
@@ -284,6 +287,35 @@ def nav_stop():
     return jsonify(status="stopped" if finished.wait(timeout=2) else "stopping")
 
 
+@motion_bp.post("/nav/home_xy")
+def nav_home_xy():
+    from scripts.home_axis import home_xy
+
+    global active_goto
+    cancel, finished = threading.Event(), threading.Event()
+    with ExitStack() as held:
+        if not reserve_autofocus():
+            return jsonify(error="Scan or autofocus in progress."), 409
+        held.callback(autofocus_lock.release)
+        for lock in axis_locks.values():
+            if not lock.acquire(blocking=False):
+                return jsonify(error="Stage is busy."), 409
+            held.callback(lock.release)
+        with nav_move_lock:
+            if active_goto is not None:
+                return jsonify(error="Stage is moving."), 409
+            active_goto = (cancel, finished)
+        try:
+            home_xy(get_navigator(), cancel)
+            return jsonify(status="homed")
+        except (RuntimeError, OSError, ValueError) as exc:
+            return jsonify(error=str(exc)), 409
+        finally:
+            with nav_move_lock:
+                active_goto = None
+                finished.set()
+
+
 @motion_bp.route("/nav/goto", methods=["POST"])
 def nav_goto():
     """Move stage to a named bookmark or explicit (x, y) coordinates in a background thread."""
@@ -327,6 +359,8 @@ def nav_goto():
                 f"{event:<21}{label} -> (X={pos['x']:+d}, Y={pos['y']:+d})",
                 latency_us=elapsed_us,
             )
+        except StageLimitError:
+            return
         finally:
             with nav_move_lock:
                 finished.set()
@@ -444,16 +478,21 @@ def update_zoom_focus():
 
 @motion_bp.route("/nav/focus/<action>", methods=["POST"])
 def stage_focus(action):
-    if action not in ("set", "save", "return"):
+    if action not in ("set", "save", "return", "save-height", "return-height"):
         return jsonify(error="Unknown focus action."), 404
-    if get_scan_status()["running"]:
-        return jsonify(error="Wait until the scan finishes."), 409
+    if not reserve_autofocus():
+        return jsonify(error="Wait until the scan or autofocus finishes."), 409
     lock = axis_locks["z"]
     if not lock.acquire(blocking=False):
+        autofocus_lock.release()
         return jsonify(error="Z axis is moving. Try again after it stops."), 409
     try:
         nav = get_navigator()
-        if action == "set":
+        if action == "save-height":
+            nav.save_height()
+        elif action == "return-height":
+            nav.return_to_saved_height()
+        elif action == "set":
             nav.set_focus_zero()
         elif action == "save":
             nav.save_current_focus()
@@ -464,6 +503,7 @@ def stage_focus(action):
         return jsonify(error=str(exc)), 409
     finally:
         lock.release()
+        autofocus_lock.release()
 
 
 @motion_bp.post("/nav/focus/auto")

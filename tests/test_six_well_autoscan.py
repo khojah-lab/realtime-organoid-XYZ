@@ -42,6 +42,21 @@ class SixWellAutoscanTests(unittest.TestCase):
     def _make_nav(self, tmp_dir: Path) -> StageNavigator:
         return StageNavigator(state_path=tmp_dir / "stage_position.json", step_delay=0.0)
 
+    def test_scan_aborts_before_capture_on_endstop(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.pos["x"] = 10
+            fault = scanner.StageLimitError("X- limit active (GPIO17)")
+            with (mock.patch.object(scanner, "get_navigator", return_value=nav),
+                  mock.patch.object(nav, "move_to", side_effect=fault) as move,
+                  mock.patch.object(scanner, "_capture_tile_photo") as capture,
+                  mock.patch.object(scanner, "set_led"),
+                  mock.patch.object(scanner, "emit_socket_event")):
+                with self.assertRaisesRegex(scanner.StageLimitError, "GPIO17"):
+                    scanner._run_scan("test", threading.Event(), timing_dir=Path(d))
+                self.assertEqual(move.call_count, 1)
+                capture.assert_not_called()
+
     def test_default_plan_produces_exact_493_tiles_with_expected_per_well_counts(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))

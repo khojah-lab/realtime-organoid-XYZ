@@ -1,27 +1,3 @@
-// =========================
-// LED & AUTOFOCUS CONTROLS
-// =========================
-
-// ── LED Light Control ────────────────────────────────────────
-$("#led-btn").click(function() {
-    $.post("/led_toggle", function(state) {
-        if (state === "1") {
-            $("#led-btn").addClass("on");
-        } else {
-            $("#led-btn").removeClass("on");
-        }
-    });
-});
-
-socket.on('led_state', function(msg) {
-    if (msg.state) {
-        $("#led-btn").addClass("on");
-    } else {
-        $("#led-btn").removeClass("on");
-    }
-});
-
-// ── Autofocus ────────────────────────────────────────────────
 $("#focus-auto").click(function() {
     var actions = $("#focus-actions").data("busy", true).prop("disabled", true);
     $("#focus-status").text("Measuring pixel sharpness...");
@@ -32,5 +8,19 @@ $("#focus-auto").click(function() {
         $("#focus-status").text((xhr.responseJSON || {}).error || "Focus action unconfirmed.");
     }).always(function() {
         actions.data("busy", false).prop("disabled", false);
+    });
+});
+
+$("#save-height, #return-height").click(function() {
+    var action = this.id;
+    var controls = $("#focus-actions").data("busy", true).prop("disabled", true);
+    $("#focus-status").text(action === "save-height" ? "Saving..." : "Returning to saved height...");
+    $.post("/nav/focus/" + action).done(function(state) {
+        updateNavUI(state);
+        $("#focus-status").text(action === "save-height" ? "Height saved." : "Saved height reached.");
+    }).fail(function(xhr) {
+        $("#focus-status").text((xhr.responseJSON || {}).error || "Height action unconfirmed.");
+    }).always(function() {
+        controls.data("busy", false).prop("disabled", false);
     });
 });
