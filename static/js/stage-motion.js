@@ -14,6 +14,10 @@ function formatSigned(val) {
 
 function updateNavUI(state) {
     if (!state) return;
+    var limits = $("#movement-limits");
+    if (typeof state.movement_limits_enabled === "boolean" && !limits.data("saving")) {
+        limits.prop("checked", state.movement_limits_enabled).prop("disabled", false);
+    }
     if (typeof state.focus_saved === "boolean") {
         $("#return-height").prop("disabled", state.saved_height == null);
         $("#saved-height-label").text(state.saved_height == null ? "" : "Saved Z: " + state.saved_height);
@@ -40,6 +44,24 @@ function updateNavUI(state) {
         window.PlateMap.updateNavState(state);
     }
 }
+
+$("#movement-limits").on("change", function () {
+    var input = $(this);
+    var enabled = this.checked;
+    input.data("saving", true).prop("disabled", true);
+    $.ajax({
+        url: "/nav/config",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({movement_limits_enabled: enabled})
+    }).done(function (state) {
+        input.data("saving", false);
+        updateNavUI(state);
+    }).fail(function () {
+        input.data("saving", false).prop("disabled", false).prop("checked", !enabled);
+        $("#nav-set-status").text("Could not save XY movement limits.");
+    });
+});
 
 socket.on('nav_state', function(state) {
     updateNavUI(state);

@@ -251,6 +251,8 @@ def nav_config():
     data = request.get_json(silent=True) or request.form or request.values
     nav = get_navigator()
     try:
+        if "movement_limits_enabled" in data:
+            nav.set_movement_limits_enabled(data["movement_limits_enabled"])
         if all(k in data for k in ("min_x", "max_x", "min_y", "max_y")):
             nav.set_soft_limits(
                 int(data["min_x"]),

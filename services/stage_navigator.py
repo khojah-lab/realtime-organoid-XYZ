@@ -98,6 +98,7 @@ class StageNavigator:
             "in_motion": False,
             "position_uncertain": False,
             "current_position": {"x": 0, "y": 0, "z": 0},
+            "movement_limits_enabled": False,
             "soft_limits": {
                 "min_x": 0,
                 "max_x": 9300,
@@ -132,6 +133,7 @@ class StageNavigator:
             with open(self.state_path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
             if isinstance(loaded, dict):
+                self.state["movement_limits_enabled"] = loaded.get("movement_limits_enabled") is True
                 for key in ("current_position", "soft_limits", "bookmarks", "geometry"):
                     if isinstance(loaded.get(key), dict):
                         self.state[key].update(loaded[key])
@@ -172,6 +174,7 @@ class StageNavigator:
                 "saved_height": self.state["saved_height"],
                 "focus_score": self.state["focus_score"],
                 "current_position": dict(self.state["current_position"]),
+                "movement_limits_enabled": self.state["movement_limits_enabled"],
                 "soft_limits": dict(self.state["soft_limits"]),
                 "bookmarks": {k: list(v) for k, v in self.state["bookmarks"].items()},
                 "geometry": dict(self.state["geometry"]),
@@ -207,6 +210,13 @@ class StageNavigator:
     @property
     def geometry(self) -> dict[str, int | float]:
         return self.state["geometry"]
+
+    def set_movement_limits_enabled(self, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise ValueError("movement_limits_enabled must be a boolean")
+        with self._lock:
+            self.state["movement_limits_enabled"] = enabled
+            self.save_state()
 
     def set_soft_limits(self, min_x: int, max_x: int, min_y: int, max_y: int) -> None:
         if min_x > max_x or min_y > max_y:
@@ -357,6 +367,8 @@ class StageNavigator:
     # ── Clamping & Safe Stepper Movement ──────────────────────
     def clamp_xy(self, target_x: int, target_y: int) -> tuple[int, int, bool]:
         """Clamp (target_x, target_y) to soft_limits. Returns (cx, cy, was_clamped)."""
+        if not self.state["movement_limits_enabled"]:
+            return int(target_x), int(target_y), False
         lims = self.soft_limits
         cx = max(lims["min_x"], min(lims["max_x"], int(target_x)))
         cy = max(lims["min_y"], min(lims["max_y"], int(target_y)))
@@ -486,7 +498,7 @@ class StageNavigator:
         req_steps = int(steps)
         clamped_steps = req_steps
 
-        if axis_key in ("x", "y") and req_steps != 0:
+        if self.state["movement_limits_enabled"] and axis_key in ("x", "y") and req_steps != 0:
             lims = self.soft_limits
             min_lim = lims[f"min_{axis_key}"]
             max_lim = lims[f"max_{axis_key}"]
