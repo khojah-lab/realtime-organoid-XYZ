@@ -130,27 +130,7 @@
     background: #fcc;
 }
 
-/* ── LED BUTTON, AUTOFOCUS & CAPTURE (centered on right) ── */
-.led-button {
-    width: 54px;
-    height: 54px;
-    border-radius: 50%;
-    border: 3px solid #555;
-    cursor: pointer;
-    font-size: 22px;
-    background: #333;
-    color: #666;
-    transition: all 0.3s;
-}
-
-.led-button.on {
-    background: #ffeb3b;
-    color: #f57f17;
-    border-color: #f9a825;
-    box-shadow: 0 0 18px #ffeb3b;
-}
-
-.led-controls {
+.capture-controls {
     flex: 1 1 120px;
     display: flex;
     flex-direction: column;
@@ -159,7 +139,7 @@
     gap: 6px;
 }
 
-.led-controls .manual-capture-btn {
+.capture-controls .manual-capture-btn {
     padding: 5px 10px;
     font-size: 12px;
 }

@@ -30,6 +30,16 @@ class TestStageNavigatorLimits(unittest.TestCase):
         self.tmpdir.cleanup()
         self._stepper_patch.stop()
 
+    def test_saved_height_survives_restart_and_other_focus_changes(self):
+        self.nav.jog_axis("z", 32, self.cancel)
+        self.nav.save_height()
+        self.nav.jog_axis("z", 15, self.cancel)
+        self.nav.save_current_focus()
+        restored = StageNavigator(state_path=self.state_path, step_delay=0.0)
+        self.assertEqual(restored.get_public_state()["saved_height"], 32)
+        restored.return_to_saved_height()
+        self.assertEqual(restored.pos["z"], 32)
+
     def test_in_bounds_jog_xy_and_z(self):
         pos = self.nav.jog_axis("x", -500, self.cancel)
         self.assertEqual(pos["x"], -500)

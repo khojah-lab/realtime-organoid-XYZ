@@ -92,6 +92,7 @@ class StageNavigator:
         self.state: dict = {
             "updated_at": None,
             "focus_saved": False,
+            "saved_height": None,
             "focus_z": 0,
             "focus_score": None,
             "in_motion": False,
@@ -137,6 +138,8 @@ class StageNavigator:
                 self.state["in_motion"] = bool(loaded.get("in_motion", False))
                 self.state["position_uncertain"] = bool(loaded.get("position_uncertain", False))
                 self.state["focus_saved"] = loaded.get("focus_saved") is True
+                height = loaded.get("saved_height")
+                self.state["saved_height"] = height if type(height) is int else None
                 self.state["focus_z"] = loaded.get("focus_z", 0)
                 self.state["focus_score"] = loaded.get("focus_score")
                 self.state["updated_at"] = loaded.get("updated_at")
@@ -166,6 +169,7 @@ class StageNavigator:
                 "position_uncertain": self.state["position_uncertain"],
                 "focus_saved": self.state["focus_saved"],
                 "focus_z": self.state["focus_z"],
+                "saved_height": self.state["saved_height"],
                 "focus_score": self.state["focus_score"],
                 "current_position": dict(self.state["current_position"]),
                 "soft_limits": dict(self.state["soft_limits"]),
@@ -234,10 +238,27 @@ class StageNavigator:
     # ── Dual Coordinate Reset & Bookmarking ───────────────────
     def set_focus_zero(self):
         with self._lock:
+            if self.state["saved_height"] is not None:
+                self.state["saved_height"] -= self.pos["z"]
             self.pos["z"] = 0
             self.state.update(focus_z=0, focus_score=None)
             self.state["focus_saved"] = True
             self.save_state()
+
+    def save_height(self):
+        with self._lock:
+            if self.state["position_uncertain"]:
+                raise ValueError("Confirm the stage position before saving a height.")
+            self.state["saved_height"] = self.pos["z"]
+            self.save_state()
+
+    def return_to_saved_height(self):
+        with self._lock:
+            if self.state["saved_height"] is None:
+                raise ValueError("Save a height first.")
+            if self.state["position_uncertain"]:
+                raise ValueError("Confirm the stage position before returning to the saved height.")
+            self._step_axis("z", self.state["saved_height"] - self.pos["z"])
 
     def save_current_focus(self):
         with self._lock:

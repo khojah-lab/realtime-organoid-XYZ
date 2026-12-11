@@ -12,10 +12,9 @@ from flask import Blueprint, Response, jsonify, render_template
 from config import MAX_VIDEO_VIEWERS
 from hardware import get_disconnected_hardware
 from hardware.camera import generate_mjpeg_frames, get_camera_status
-from hardware.gpio_control import toggle_led
 from services.scanner import get_scan_status
 from services.stage_navigator import get_navigator
-from services.telemetry import emit_socket_event, get_recent_logs, log_event
+from services.telemetry import emit_socket_event, get_recent_logs
 
 main_bp = Blueprint("main", __name__)
 
@@ -53,15 +52,6 @@ def video():
     resp.headers["Pragma"] = "no-cache"
     resp.headers["X-Accel-Buffering"] = "no"
     return resp
-
-
-@main_bp.route("/led_toggle", methods=["POST"])
-def led_toggle():
-    """Toggle the sample illumination LED and log the action."""
-    state = toggle_led()
-    log_event("LED_ON" if state else "LED_OFF")
-    emit_socket_event("led_state", {"state": state})
-    return "1" if state else "0"
 
 
 @main_bp.route("/hardware_status")

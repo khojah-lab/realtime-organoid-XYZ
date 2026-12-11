@@ -478,16 +478,21 @@ def update_zoom_focus():
 
 @motion_bp.route("/nav/focus/<action>", methods=["POST"])
 def stage_focus(action):
-    if action not in ("set", "save", "return"):
+    if action not in ("set", "save", "return", "save-height", "return-height"):
         return jsonify(error="Unknown focus action."), 404
-    if get_scan_status()["running"]:
-        return jsonify(error="Wait until the scan finishes."), 409
+    if not reserve_autofocus():
+        return jsonify(error="Wait until the scan or autofocus finishes."), 409
     lock = axis_locks["z"]
     if not lock.acquire(blocking=False):
+        autofocus_lock.release()
         return jsonify(error="Z axis is moving. Try again after it stops."), 409
     try:
         nav = get_navigator()
-        if action == "set":
+        if action == "save-height":
+            nav.save_height()
+        elif action == "return-height":
+            nav.return_to_saved_height()
+        elif action == "set":
             nav.set_focus_zero()
         elif action == "save":
             nav.save_current_focus()
@@ -498,6 +503,7 @@ def stage_focus(action):
         return jsonify(error=str(exc)), 409
     finally:
         lock.release()
+        autofocus_lock.release()
 
 
 @motion_bp.post("/nav/focus/auto")
