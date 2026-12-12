@@ -39,7 +39,7 @@ import cv2
 import numpy as np
 
 from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
-from services.plate_calibration import FRAME, inside_well, well_radii
+from services.plate_calibration import FRAME, tile_intersects_well, well_radii
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
 # Visual 2x3 plate layout (top row left->right, bottom row left->right)
@@ -107,8 +107,8 @@ def build_plate_geometry(
     sy = int(step_y if step_y is not None else nav.geometry["step_y"])
 
     radii = {well: well_radii(well, r) for well in PLATE_LAYOUT_WELLS}
-    max_kx = int(max(max(v[:2]) for v in radii.values()) // sx)
-    max_ky = int(max(max(v[2:]) for v in radii.values()) // sy)
+    max_kx = int(max(max(v[:2]) for v in radii.values()) / sx + 0.5)
+    max_ky = int(max(max(v[2:]) for v in radii.values()) / sy + 0.5)
     grid_cols = 2 * max_kx + 1
     grid_rows = 2 * max_ky + 1
 
@@ -128,7 +128,7 @@ def build_plate_geometry(
             for gc in range(grid_cols):
                 dx = (gc - max_kx) * sx
                 x = cx + dx
-                if not inside_well(dx, dy, radii[well]):
+                if not tile_intersects_well(dx, dy, radii[well], sx, sy):
                     continue
                 in_limits = (
                     lims["min_x"] <= x <= lims["max_x"]
@@ -484,7 +484,7 @@ class ExplorerIndex:
                 scan_well_dir = self.cache_dir / "wells" / scan_id
                 scan_well_dir.mkdir(parents=True, exist_ok=True)
 
-                scan_revision = FRAME + self._revision(scan["records"])
+                scan_revision = FRAME + "-edge-grid-v2" + self._revision(scan["records"])
                 marker = scan_well_dir / "source-revision"
                 changed = force or not marker.exists() or marker.read_text() != scan_revision
                 per_well: dict[str, dict[str, Path]] = {w: {} for w in PLATE_LAYOUT_WELLS}

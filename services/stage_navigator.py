@@ -61,7 +61,7 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
     "top_left": ("left", "bottom"),
 }
 _navigator_instance: "StageNavigator | None" = None
-from services.plate_calibration import FRAME, well_radii, inside_well
+from services.plate_calibration import FRAME, well_radii, tile_intersects_well
 
 HOME_TRAVEL_MAX = {"x": 10500, "y": 6700}
 
@@ -610,7 +610,7 @@ class StageNavigator:
         well = next((w for w, xy in self.bookmarks.items() if tuple(xy) == (center_x, center_y)), "")
         radii = well_radii(well, r)
         radius_y = max(radii[2:])
-        max_ky = int(math.floor(radius_y / sy))
+        max_ky = int(math.floor(radius_y / sy + 0.5))
         y_offsets = [k * sy for k in range(-max_ky, max_ky + 1)]
 
         for row_idx, dy in enumerate(y_offsets):
@@ -620,9 +620,9 @@ class StageNavigator:
 
             x_coords = [
                 center_x + k * sx
-                for k in range(-int(radii[0] // sx), int(radii[1] // sx) + 1)
+                for k in range(-int(radii[0] / sx + 0.5), int(radii[1] / sx + 0.5) + 1)
                 if lims["min_x"] <= center_x + k * sx <= lims["max_x"]
-                and inside_well(k * sx, dy, radii)
+                and tile_intersects_well(k * sx, dy, radii, sx, sy)
             ]
 
             # Snake / boustrophedon ordering: even rows left->right, odd rows right->left

@@ -136,25 +136,29 @@
         // One visual radius for the plate; keep all calibrated tile centers inside.
         var displayRadius = Math.max(geom.well_radius_steps,
             ...Object.values(navState.well_radii).flat());
+        var verticalRadius = Math.max(...Object.values(navState.well_radii).map(function (r) {
+            return Math.max(r[2], r[3]);
+        }));
+        var yRatio = displayRadius / verticalRadius;
         Object.values(bookmarks).forEach(function (center) {
             lims.min_x = Math.min(lims.min_x, center[0] - displayRadius - 150);
             lims.max_x = Math.max(lims.max_x, center[0] + displayRadius + 150);
-            lims.min_y = Math.min(lims.min_y, center[1] - displayRadius - 150);
-            lims.max_y = Math.max(lims.max_y, center[1] + displayRadius + 350);
+            lims.min_y = Math.min(lims.min_y, center[1] - verticalRadius - 150);
+            lims.max_y = Math.max(lims.max_y, center[1] + verticalRadius + 350);
         });
         var spanX = Math.max(1, lims.max_x - lims.min_x);
         var spanY = Math.max(1, lims.max_y - lims.min_y);
         var plotW = VIEW_W - PAD.left - PAD.right;
-        var plotH = Math.max(180, Math.min(460, Math.round(plotW * (spanY / spanX))));
+        var plotH = Math.max(180, Math.min(460, Math.round(plotW * (spanY * yRatio / spanX))));
         var viewH = plotH + PAD.top + PAD.bottom;
-        var scale = Math.min(plotW / spanX, plotH / spanY);
+        var scale = Math.min(plotW / spanX, plotH / (spanY * yRatio));
         var drawW = spanX * scale;
-        var drawH = spanY * scale;
+        var drawH = spanY * scale * yRatio;
         var ox = PAD.left + (plotW - drawW) / 2;
         var oy = PAD.top + (plotH - drawH) / 2;
 
         function toSvgX(x) { return ox + (x - lims.min_x) * scale; }
-        function toSvgY(y) { return oy + (lims.max_y - y) * scale; }
+        function toSvgY(y) { return oy + (lims.max_y - y) * scale * yRatio; }
 
         container.innerHTML = "";
         if (tooltip) tooltip.hidden = true;
@@ -230,6 +234,7 @@
         // Clipped plate layer (strictly within soft limits)
         var clipped = svgEl("g", { "clip-path": "url(#plate-soft-limit-clip)" });
 
+        var sideMasks = svgEl("g", {"pointer-events": "none"});
         // 6 well circles
         
         Object.keys(bookmarks).forEach(function (name) {
@@ -243,9 +248,19 @@
             clipped.appendChild(svgEl("circle", Object.assign({}, outline, {
                 fill: "#3276d4", "pointer-events": "none"
             })));
+            var left = bookmarks[name.replace("_right", "_left")];
+            var visibleRight = name.endsWith("_right") && left
+                ? coords[0] + left[0] - travel.min_x : travel.max_x;
+            if (name.endsWith("_right") && left) {
+                sideMasks.appendChild(svgEl("rect", {
+                    x: toSvgX(visibleRight), y: oy, width: drawW, height: drawH,
+                    fill: "#3276d4", "clip-path": "url(#" + wellClipId + ")"
+                }));
+            }
+            var rimTop = toSvgY(coords[1] + verticalRadius);
             clipped.appendChild(svgEl("rect", {
-                x: toSvgX(0), y: toSvgY(6700),
-                width: toSvgX(travel.max_x) - toSvgX(0), height: toSvgY(0) - toSvgY(6700),
+                x: toSvgX(travel.min_x), y: rimTop,
+                width: toSvgX(visibleRight) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - rimTop,
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
@@ -288,7 +303,7 @@
 
         // Reachable tile coordinate grid (always shown within soft limits)
         var tileW = (geom.step_x || 187) * scale;
-        var tileH = (geom.step_y || 178) * scale;
+        var tileH = (geom.step_y || 178) * scale * yRatio;
         var tilesG = svgEl("g");
 
         flatTiles.forEach(function (tile, idx) {
@@ -342,6 +357,7 @@
         defs.appendChild(coverageClip);
         tilesG.setAttribute("clip-path", "url(#plate-coverage-clip)");
         clipped.appendChild(tilesG);
+        clipped.appendChild(sideMasks);
 
         // Snake path overlay (ONLY during scanning)
         if (scanRunning && flatTiles.length > 0) {
@@ -394,7 +410,7 @@
             if (!Array.isArray(coords) || coords.length < 2) return;
             var labelText = WELL_SHORT_LABELS[name] || name;
             var lx = Math.max(lims.min_x + 380, Math.min(lims.max_x - 380, coords[0]));
-            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + displayRadius + 90));
+            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + verticalRadius + 90));
             svg.appendChild(svgEl("text", {
                 x: toSvgX(lx),
                 y: toSvgY(ly),

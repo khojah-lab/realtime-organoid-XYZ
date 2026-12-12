@@ -18,3 +18,10 @@ def well_radii(well, radius):
 def inside_well(dx, dy, radii):
     left, right, bottom, top = radii
     return (dx / (left if dx < 0 else right)) ** 2 + (dy / (bottom if dy < 0 else top)) ** 2 <= 1
+
+
+def tile_intersects_well(dx, dy, radii, step_x, step_y):
+    """Test the grid cell retained in the stitched mosaic, including edge cells."""
+    nearest_x = max(dx - step_x / 2, min(0, dx + step_x / 2))
+    nearest_y = max(dy - step_y / 2, min(0, dy + step_y / 2))
+    return inside_well(nearest_x, nearest_y, radii)
