@@ -133,12 +133,14 @@
         var cam = navState.current_position || { x: 0, y: 0 };
         var isUncertain = !!navState.position_uncertain;
 
-        Object.keys(bookmarks).forEach(function (name) {
-            var center = bookmarks[name], radii = navState.well_radii[name];
-            lims.min_x = Math.min(lims.min_x, center[0] - radii[0] - 150);
-            lims.max_x = Math.max(lims.max_x, center[0] + radii[1] + 150);
-            lims.min_y = Math.min(lims.min_y, center[1] - radii[2] - 150);
-            lims.max_y = Math.max(lims.max_y, center[1] + radii[3] + 350);
+        // One visual radius for the plate; keep all calibrated tile centers inside.
+        var displayRadius = Math.max(geom.well_radius_steps,
+            ...Object.values(navState.well_radii).flat());
+        Object.values(bookmarks).forEach(function (center) {
+            lims.min_x = Math.min(lims.min_x, center[0] - displayRadius - 150);
+            lims.max_x = Math.max(lims.max_x, center[0] + displayRadius + 150);
+            lims.min_y = Math.min(lims.min_y, center[1] - displayRadius - 150);
+            lims.max_y = Math.max(lims.max_y, center[1] + displayRadius + 350);
         });
         var spanX = Math.max(1, lims.max_x - lims.min_x);
         var spanY = Math.max(1, lims.max_y - lims.min_y);
@@ -233,20 +235,12 @@
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (!Array.isArray(coords) || coords.length < 2) return;
-            var radii = navState.well_radii[name].map(function (v) { return v * scale; });
-            var left = radii[0], right = radii[1], bottom = radii[2], top = radii[3];
-            var cx = toSvgX(coords[0]), cy = toSvgY(coords[1]);
-            var outline = {d: [
-                "M", cx-left, cy, "a", left, top, 0, 0, 1, left, -top,
-                "a", right, top, 0, 0, 1, right, top,
-                "a", right, bottom, 0, 0, 1, -right, bottom,
-                "a", left, bottom, 0, 0, 1, -left, -bottom, "Z"
-            ].join(" ")};
+            var outline = {cx: toSvgX(coords[0]), cy: toSvgY(coords[1]), r: displayRadius * scale};
             var wellClipId = "pm-well-" + name;
             var wellClip = svgEl("clipPath", { id: wellClipId });
-            wellClip.appendChild(svgEl("path", outline));
+            wellClip.appendChild(svgEl("circle", outline));
             defs.appendChild(wellClip);
-            clipped.appendChild(svgEl("path", Object.assign({}, outline, {
+            clipped.appendChild(svgEl("circle", Object.assign({}, outline, {
                 fill: "#3276d4", "pointer-events": "none"
             })));
             clipped.appendChild(svgEl("rect", {
@@ -255,7 +249,7 @@
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
-            clipped.appendChild(svgEl("path", Object.assign({}, outline, {
+            clipped.appendChild(svgEl("circle", Object.assign({}, outline, {
                 fill: "none", stroke: "#5796dd", "stroke-width": 1.3, "pointer-events": "none"
             })));
         });
@@ -400,7 +394,7 @@
             if (!Array.isArray(coords) || coords.length < 2) return;
             var labelText = WELL_SHORT_LABELS[name] || name;
             var lx = Math.max(lims.min_x + 380, Math.min(lims.max_x - 380, coords[0]));
-            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + 1850));
+            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + displayRadius + 90));
             svg.appendChild(svgEl("text", {
                 x: toSvgX(lx),
                 y: toSvgY(ly),
