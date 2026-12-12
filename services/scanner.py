@@ -126,6 +126,7 @@ def get_scan_status() -> dict:
     if isinstance(progress, dict):
         snapshot["scan_progress"] = {
             "well": progress.get("well"),
+            "start_position": progress.get("start_position"),
             "phase": progress.get("phase"),
             "current_tile_index": progress.get("current_tile_index"),
             "completed_indices": list(progress.get("completed_indices", ())),
@@ -288,7 +289,8 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
     settle_sec = float(geom.get("move_settle_sec", 0.5))
 
     initial_pos = {"x": int(nav.pos["x"]), "y": int(nav.pos["y"])}
-    start_pos = {"x": 0, "y": 0}
+    start_pos = initial_pos.copy() if well else {"x": 0, "y": 0}
+    move_to_start = initial_pos != start_pos
     plan = nav.plan_multi_well_circular_scan(
         wells=[well] if well else None,
         radius=radius,
@@ -315,7 +317,8 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
     scan_status["running"] = True
     scan_status["scan_progress"] = {
         "well": well,
-        "phase": "moving_to_zero" if (int(nav.pos["x"]), int(nav.pos["y"])) != (0, 0) else "scanning",
+        "start_position": start_pos,
+        "phase": "moving_to_zero" if move_to_start else "scanning",
         "current_tile_index": None,
         "completed_indices": completed_indices,
         "failed_indices": failed_indices,
@@ -346,7 +349,7 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
         try:
             if not cancel.is_set() and nav.pos["z"] != nav.state["saved_height"]:
                 nav.move_to(nav.pos["x"], nav.pos["y"], target_z=nav.state["saved_height"], cancel=cancel)
-            if (int(nav.pos["x"]), int(nav.pos["y"])) != (0, 0):
+            if move_to_start:
                 scan_status["current_step"] = "Moving to (0, 0) start landmark..."
                 emit_socket_event("scan_status", scan_status)
                 t_init = time.perf_counter()

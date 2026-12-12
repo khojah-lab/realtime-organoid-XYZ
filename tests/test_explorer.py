@@ -70,6 +70,23 @@ class ExplorerTests(unittest.TestCase):
                     expected = (55, 100, 175) if scan["layout"] == "legacy" else (60, 150, 200)
                     self.assertLess(np.max(np.abs(pixel.astype(int) - expected)), 6)
 
+    def test_drive_only_br_visible_with_custom_local_directory(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / "mock-token"
+            token.touch()
+            name = "br_9000_2732_20261212_102000.jpg"
+            listing = {"br1": dict(id="br1", name=name, size=500, version="1", kind="auto")}
+            with (patch.dict(os.environ, XYZ_EXPLORER_DIR=str(root / "empty")),
+                  patch("services.explorer_index.DRIVE_TOKEN_FILE", token),
+                  patch("routes.drive_library.dates", return_value=["2026-12-12"]),
+                  patch("routes.drive_library.images", return_value=listing)):
+                idx = reset_explorer_index()
+                data = idx.build()
+            self.assertEqual(data["scans"][0]["well_counts"]["bottom_right"], 1)
+            self.assertTrue(data["scans"][0]["archived"])
+
     def test_archive_only_and_mixed_scans(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

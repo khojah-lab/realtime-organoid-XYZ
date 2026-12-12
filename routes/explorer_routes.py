@@ -69,7 +69,7 @@ def explorer_rebuild():
     payload = request.get_json(silent=True) or {}
     force = bool(payload.get("force", False))
     idx = get_explorer_index()
-    manifest = idx.build(force=force)
+    manifest = idx.build(force=force, refresh_sources=True)
     return jsonify({
         "status": "ok",
         "scan_count": manifest["scan_count"],

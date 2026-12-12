@@ -363,7 +363,8 @@
 
         // Snake path overlay (ONLY during scanning)
         if (scanRunning && displayTiles.length > 0) {
-            var plannedPts = [[0, 0]];
+            var start = (scanProgress && scanProgress.start_position) || {x: 0, y: 0};
+            var plannedPts = [[start.x, start.y]];
             displayTiles.forEach(function (t) { plannedPts.push([t.x, t.y]); });
             plannedPts.push([0, 0]);
             var plannedStr = plannedPts.map(function (p) {
@@ -378,7 +379,7 @@
             }));
 
             if (lastTraveledIdx >= 0) {
-                var traveledPts = [[0, 0]];
+                var traveledPts = [[start.x, start.y]];
                 for (var i = 0; i <= lastTraveledIdx && i < displayTiles.length; i++) {
                     traveledPts.push([displayTiles[i].x, displayTiles[i].y]);
                 }

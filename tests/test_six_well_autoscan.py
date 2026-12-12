@@ -61,6 +61,22 @@ class SixWellAutoscanTests(unittest.TestCase):
                 self.assertIsNone(nav.state["saved_height"])
                 self.assertTrue(nav.state["needs_home_xy"])
 
+    def test_single_br_starts_in_place_and_returns_home_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.pos.update(x=9000, y=2732)
+            nav.set_geometry(600, 600, 600, move_settle_sec=0)
+            plan = nav.plan_multi_well_circular_scan(wells=["bottom_right"])
+            targets = [(t["x"], t["y"]) for t in plan["wells"][0]["tiles"]]
+            with (mock.patch.object(scanner, "get_navigator", return_value=nav),
+                  mock.patch.object(nav, "move_to", wraps=nav.move_to) as move,
+                  mock.patch.object(scanner, "_capture_tile_photo", return_value="sim.jpg"),
+                  mock.patch.object(scanner, "set_led"), mock.patch.object(scanner, "emit_socket_event")):
+                scanner._run_scan("sim", threading.Event(), well="bottom_right", timing_dir=Path(d))
+            self.assertEqual([call.args for call in move.call_args_list], targets + [(0, 0)])
+            report = json.loads(next(Path(d).glob("scan_timing_*.json")).read_text())
+            self.assertEqual(report["start_position"], {"x": 9000, "y": 2732})
+
     def test_scan_aborts_before_capture_on_endstop(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))

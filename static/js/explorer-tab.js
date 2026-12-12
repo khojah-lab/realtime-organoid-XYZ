@@ -368,7 +368,8 @@
                     ? "No scans in the selected date/time range."
                     : (state.manifest && state.manifest.archive_unavailable
                         ? "No local scans. The Drive archive is unavailable."
-                        : "No circular-scan images indexed yet.");
+                        : "No scan tiles found in " + (state.manifest.image_dir || "the capture directory") +
+                          (state.manifest.archive_enabled ? " or the Drive archive." : ". Drive archive lookup is off."));
             }
             if (readout) readout.textContent = "0 / 0";
             return;

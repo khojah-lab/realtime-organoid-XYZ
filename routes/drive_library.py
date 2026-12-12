@@ -160,6 +160,12 @@ def _invalidate_day(day):
             _day_cache.pop(key, None)
 
 
+def refresh_scan_listing():
+    with _dates_lock:
+        dates.cache_clear()
+    _day.cache_clear()
+
+
 def images(day):
     return _day(day, int(monotonic() // 300))
 

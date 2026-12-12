@@ -254,7 +254,9 @@ class ExplorerIndex:
         self.image_dir = Path(image_dir) if image_dir is not None else default_img
         self.cache_dir = Path(cache_dir) if cache_dir is not None else default_cache
         self.scan_gap_minutes = max(1, int(scan_gap_minutes))
-        self.include_archive = image_dir is None and not os.getenv("XYZ_EXPLORER_DIR") and DRIVE_TOKEN_FILE.is_file()
+        # A custom local capture directory can coexist with the Image Library archive.
+        # Explicit constructor paths are used for isolated/offline indexes.
+        self.include_archive = image_dir is None and DRIVE_TOKEN_FILE.is_file()
         self._archive_items = {}
         self._archive_checked = float("-inf")
         self._archive_failed = False
@@ -457,13 +459,17 @@ class ExplorerIndex:
             digest.update(json.dumps(entry).encode("utf-8"))
         return digest.hexdigest()
 
-    def build(self, *, force: bool = False, check_changes: bool = False) -> dict[str, Any]:
+    def build(self, *, force: bool = False, check_changes: bool = False, refresh_sources: bool = False) -> dict[str, Any]:
         """Index image_dir, build missing Tier 1/2 mosaics, compute activity scores, save manifest."""
         with self._lock:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             (self.cache_dir / "plates").mkdir(parents=True, exist_ok=True)
             (self.cache_dir / "wells").mkdir(parents=True, exist_ok=True)
 
+            if refresh_sources and self.include_archive:
+                from routes import drive_library
+                drive_library.refresh_scan_listing()
+                self._archive_checked = float("-inf")
             records = self._scan_image_files()
             remote = self._merge_archive(records) if self.include_archive else {}
             layouts = {"current": build_plate_geometry(), "legacy": build_plate_geometry(legacy=True)}
@@ -637,6 +643,7 @@ class ExplorerIndex:
                 "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
                 "image_dir": str(self.image_dir),
                 "archive_unavailable": self._archive_failed,
+                "archive_enabled": self.include_archive,
                 "total_images": len(records),
                 "scan_count": len(manifest_scans),
                 "geometries": layouts,
