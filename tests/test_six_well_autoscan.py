@@ -57,22 +57,34 @@ class SixWellAutoscanTests(unittest.TestCase):
                 self.assertEqual(move.call_count, 1)
                 capture.assert_not_called()
 
-    def test_default_plan_produces_exact_493_tiles_with_expected_per_well_counts(self):
+    def test_unreached_tile_stops_before_capture(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            with (mock.patch.object(scanner, "get_navigator", return_value=nav),
+                  mock.patch.object(nav, "move_to", return_value=dict(nav.pos)),
+                  mock.patch.object(scanner, "_capture_tile_photo") as capture,
+                  mock.patch.object(scanner, "set_led"),
+                  mock.patch.object(scanner, "emit_socket_event")):
+                with self.assertRaisesRegex(scanner.StageLimitError, "could not be reached"):
+                    scanner._run_scan("test", threading.Event(), timing_dir=Path(d))
+                capture.assert_not_called()
+
+    def test_default_plan_produces_exact_1319_tiles_with_expected_per_well_counts(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 493)
+            self.assertEqual(plan["total_tiles"], 1319)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
-                    "bl": 53,
-                    "bm": 96,
-                    "br": 91,
-                    "tl": 56,
-                    "tm": 101,
-                    "tr": 96,
+                    "bl": 180,
+                    "bm": 225,
+                    "br": 225,
+                    "tl": 199,
+                    "tm": 245,
+                    "tr": 245,
                 },
             )
 
@@ -93,7 +105,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 163800)
+            self.assertEqual(total_steps, 260772)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -323,7 +335,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(len(verify_events), 1)
             self.assertEqual(verify_events[0]["well"], "all_6_wells")
 
-            self.assertEqual(len(captured_names), 28)
+            self.assertEqual(len(captured_names), 18)
             for name in captured_names:
                 self.assertRegex(name, FILENAME_RE)
 
@@ -335,7 +347,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(report["initial_position"], {"x": 8000, "y": 4000})
             self.assertEqual(report["start_position"], {"x": 0, "y": 0})
             self.assertEqual(report["well_order"], ["bl", "bm", "br", "tr", "tm", "tl"])
-            self.assertEqual(report["tiles_captured"], 28)
+            self.assertEqual(report["tiles_captured"], 18)
             self.assertEqual(report["tiles_failed"], 0)
             self.assertEqual(len(report["per_well"]), 6)
 
@@ -385,7 +397,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 493)
+        self.assertEqual(payload["total_tiles"], 1319)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)
@@ -460,14 +472,14 @@ class SixWellAutoscanTests(unittest.TestCase):
                 if p["phase"] == "scanning" and p["current_tile_index"] is not None
             ]
             self.assertEqual(tile_events[0]["current_tile_index"], 0)
-            self.assertEqual(tile_events[-1]["current_tile_index"], 27)
-            self.assertEqual(tile_events[0]["total_tiles"], 28)
+            self.assertEqual(tile_events[-1]["current_tile_index"], 17)
+            self.assertEqual(tile_events[0]["total_tiles"], 18)
 
             returning_events = [p for p in progress_events if p["phase"] == "returning_to_zero"]
             self.assertEqual(len(returning_events), 1)
             self.assertIsNone(returning_events[0]["current_tile_index"])
             self.assertEqual(returning_events[0]["failed_indices"], [1])
-            self.assertEqual(len(returning_events[0]["completed_indices"]), 27)
+            self.assertEqual(len(returning_events[0]["completed_indices"]), 17)
             self.assertNotIn(1, returning_events[0]["completed_indices"])
 
             # Final emitted status after finish_scan_status resets scan_progress to None

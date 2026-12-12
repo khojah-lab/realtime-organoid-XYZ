@@ -61,6 +61,8 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
     "top_left": ("left", "bottom"),
 }
 _navigator_instance: "StageNavigator | None" = None
+HOME_TRAVEL_MAX = {"x": 10500, "y": 6700}
+
 _navigator_lock = threading.Lock()
 
 
@@ -89,6 +91,7 @@ class StageNavigator:
         self.step_delay = step_delay
         self._lock = threading.RLock()
 
+        self._axis_locks = {axis: threading.Lock() for axis in HOME_TRAVEL_MAX}
         self.state: dict = {
             "updated_at": None,
             "focus_saved": False,
@@ -98,25 +101,28 @@ class StageNavigator:
             "in_motion": False,
             "position_uncertain": False,
             "current_position": {"x": 0, "y": 0, "z": 0},
+            "home_offset": {"x": 0, "y": 0},
             "movement_limits_enabled": False,
             "soft_limits": {
                 "min_x": 0,
-                "max_x": 9300,
-                "min_y": -1200,
-                "max_y": 6500,
+                "max_x": 10500,
+                "min_y": 0,
+                "max_y": 6700,
             },
             "bookmarks": {
-                "bottom_left": [0, 0],
-                "bottom_middle": [4000, 0],
-                "bottom_right": [8000, 0],
-                "top_left": [0, 4000],
-                "top_middle": [4000, 4000],
-                "top_right": [8000, 4000],
+                "bottom_left": [850, 1130],
+                "bottom_middle": [4800, 1130],
+                "bottom_right": [9000, 1130],
+                "top_left": [850, 5080],
+                "top_middle": [4800, 5080],
+                "top_right": [9000, 5080],
             },
             "geometry": {
-                "well_radius_steps": 1700,
-                "step_x": 300,
-                "step_y": 300,
+                "well_radius_steps": 1665,
+                "step_x": 187,
+                "step_y": 178,
+                "fov_width": 220,
+                "fov_height": 210,
                 "move_settle_sec": 0.5,
             },
         }
@@ -134,7 +140,7 @@ class StageNavigator:
                 loaded = json.load(f)
             if isinstance(loaded, dict):
                 self.state["movement_limits_enabled"] = loaded.get("movement_limits_enabled") is True
-                for key in ("current_position", "soft_limits", "bookmarks", "geometry"):
+                for key in ("current_position", "home_offset", "soft_limits", "bookmarks", "geometry"):
                     if isinstance(loaded.get(key), dict):
                         self.state[key].update(loaded[key])
                 self.state["in_motion"] = bool(loaded.get("in_motion", False))
@@ -319,8 +325,7 @@ class StageNavigator:
         and clear any crash uncertainty flag.
         """
         with self._lock:
-            self.pos.update(x=0, y=0)
-            self.state["bookmarks"]["bottom_left"] = [0, 0]
+            self._relabel_xy(0, 0)
             self.state["in_motion"] = False
             self.state["position_uncertain"] = False
             self.save_state()
@@ -344,8 +349,7 @@ class StageNavigator:
             if name not in self.bookmarks:
                 raise KeyError(f"Unknown bookmark '{name}'. Available: {list(self.bookmarks.keys())}")
             bx, by = self.bookmarks[name]
-            self.state["current_position"]["x"] = int(bx)
-            self.state["current_position"]["y"] = int(by)
+            self._relabel_xy(int(bx), int(by))
             self.state["in_motion"] = False
             self.state["position_uncertain"] = False
             self.save_state()
@@ -357,14 +361,20 @@ class StageNavigator:
         WITHOUT moving the motors, and clears `position_uncertain`.
         """
         with self._lock:
-            self.state["current_position"]["x"] = int(x)
-            self.state["current_position"]["y"] = int(y)
+            self._relabel_xy(int(x), int(y))
             self.state["in_motion"] = False
             self.state["position_uncertain"] = False
             self.save_state()
             return dict(self.pos)
 
     # ── Clamping & Safe Stepper Movement ──────────────────────
+    def _relabel_xy(self, x: int, y: int) -> None:
+        if not (0 <= x <= HOME_TRAVEL_MAX['x'] and 0 <= y <= HOME_TRAVEL_MAX['y']):
+            raise ValueError('XY position must be within X 0–10500 and Y 0–6700')
+        for axis, value in (("x", x), ("y", y)):
+            self.state["home_offset"][axis] += self.pos[axis] - value
+            self.pos[axis] = value
+
     def clamp_xy(self, target_x: int, target_y: int) -> tuple[int, int, bool]:
         """Clamp (target_x, target_y) to soft_limits. Returns (cx, cy, was_clamped)."""
         if not self.state["movement_limits_enabled"]:
@@ -376,6 +386,18 @@ class StageNavigator:
         return cx, cy, was_clamped
 
     def _step_axis(self, axis: str, signed_steps: int, cancel: threading.Event | None = None) -> int:
+        axis = axis.lower()
+        if axis not in HOME_TRAVEL_MAX:
+            return self._run_axis_steps(axis, signed_steps, cancel)
+        with self._axis_locks[axis]:
+            home_position = self.pos[axis] + self.state["home_offset"][axis]
+            if signed_steps > 0:
+                signed_steps = min(signed_steps, max(0, HOME_TRAVEL_MAX[axis] - max(home_position, self.pos[axis])))
+            else:
+                signed_steps = max(signed_steps, -max(0, min(home_position, self.pos[axis])))
+            return self._run_axis_steps(axis, signed_steps, cancel)
+
+    def _run_axis_steps(self, axis: str, signed_steps: int, cancel: threading.Event | None = None) -> int:
         """
         Step a single axis ('x', 'y', or 'z') by `signed_steps`, updating
         `current_position` after every step and flushing state in `finally`.
@@ -574,7 +596,8 @@ class StageNavigator:
 
         # Symmetric rows from bottom (center_y - max_ky*sy) to top (center_y + max_ky*sy)
         # so (center_x, center_y) is always included as the central tile.
-        max_ky = int(math.floor(r / sy))
+        radius_y = r * 1600 / 1665
+        max_ky = int(math.floor(radius_y / sy))
         y_offsets = [k * sy for k in range(-max_ky, max_ky + 1)]
 
         for row_idx, dy in enumerate(y_offsets):
@@ -582,7 +605,7 @@ class StageNavigator:
             if not (lims["min_y"] <= y <= lims["max_y"]):
                 continue
 
-            x_half = math.sqrt(max(0.0, float(r * r - dy * dy)))
+            x_half = r * math.sqrt(max(0.0, 1 - (dy / radius_y) ** 2))
 
             # Build symmetric X offsets around center_x within [-x_half, +x_half]
             max_k = int(math.floor(x_half / sx))
@@ -591,7 +614,6 @@ class StageNavigator:
             x_coords = [
                 x for x in x_coords
                 if (lims["min_x"] <= x <= lims["max_x"])
-                and ((x - center_x) ** 2 + (y - center_y) ** 2 <= r * r)
             ]
 
             # Snake / boustrophedon ordering: even rows left->right, odd rows right->left

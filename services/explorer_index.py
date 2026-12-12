@@ -106,7 +106,8 @@ def build_plate_geometry(
     sy = int(step_y if step_y is not None else nav.geometry["step_y"])
 
     max_kx = int(math.floor(r / sx))
-    max_ky = int(math.floor(r / sy))
+    radius_y = r * 1600 / 1665
+    max_ky = int(math.floor(radius_y / sy))
     grid_cols = 2 * max_kx + 1
     grid_rows = 2 * max_ky + 1
 
@@ -126,7 +127,7 @@ def build_plate_geometry(
             for gc in range(grid_cols):
                 dx = (gc - max_kx) * sx
                 x = cx + dx
-                if dx * dx + dy * dy > r * r:
+                if abs(dx) > r * math.sqrt(max(0.0, 1 - (dy / radius_y) ** 2)):
                     continue
                 in_limits = (
                     lims["min_x"] <= x <= lims["max_x"]

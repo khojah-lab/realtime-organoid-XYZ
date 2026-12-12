@@ -151,6 +151,7 @@ def home_xy(nav, cancel, move=home_stage_axis):
             move(nav, axis, max_to_switch, max_off_switch, check_stop, release_origin=True)
         check_stop()
         nav.pos.update(x=0, y=0)
+        nav.state["home_offset"] = {"x": 0, "y": 0}
         nav.state["position_uncertain"] = False
         nav.save_state()
 

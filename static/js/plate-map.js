@@ -118,6 +118,7 @@
                 '<span class="pm-leg-item"><span class="pm-dot pm-dot-origin"></span>Origin (0,0)</span>' +
                 '<span class="pm-leg-item pm-leg-hint">Click a tile to fill XY</span>';
         }
+        legend.innerHTML += '<span class="pm-leg-item"><span class="pm-swatch" style="background:#3276d4"></span>Unseen area</span>';
     }
 
     function render() {
@@ -125,12 +126,21 @@
         var tooltip = document.getElementById("plate-map-tooltip");
         if (!container || !navState || !navState.soft_limits) return;
 
-        var lims = navState.soft_limits;
-        var geom = navState.geometry || { well_radius_steps: 1700, step_x: 300, step_y: 300 };
+        var travel = navState.soft_limits;
+        var lims = Object.assign({}, travel);
+        var geom = navState.geometry || { well_radius_steps: 1665 };
         var bookmarks = navState.bookmarks || {};
         var cam = navState.current_position || { x: 0, y: 0 };
         var isUncertain = !!navState.position_uncertain;
 
+        var radiusX = geom.well_radius_steps || 1665;
+        var radiusY = radiusX * 1600 / 1665;
+        Object.values(bookmarks).forEach(function (center) {
+            lims.min_x = Math.min(lims.min_x, center[0] - radiusX - 150);
+            lims.max_x = Math.max(lims.max_x, center[0] + radiusX + 150);
+            lims.min_y = Math.min(lims.min_y, center[1] - radiusY - 150);
+            lims.max_y = Math.max(lims.max_y, center[1] + radiusY + 350);
+        });
         var spanX = Math.max(1, lims.max_x - lims.min_x);
         var spanY = Math.max(1, lims.max_y - lims.min_y);
         var plotW = VIEW_W - PAD.left - PAD.right;
@@ -173,7 +183,7 @@
         // Coordinate gridlines & axis ticks (always visible)
         var gridG = svgEl("g", { "pointer-events": "none" });
         var stepX = chooseGridStep(spanX);
-        var startGx = Math.ceil(lims.min_x / stepX) * stepX;
+        var startGx = Math.ceil(Math.max(0, lims.min_x) / stepX) * stepX;
         for (var gx = startGx; gx <= lims.max_x; gx += stepX) {
             var sx = toSvgX(gx);
             gridG.appendChild(svgEl("line", {
@@ -190,7 +200,7 @@
         }
 
         var stepY = chooseGridStep(spanY);
-        var startGy = Math.ceil(lims.min_y / stepY) * stepY;
+        var startGy = Math.ceil(Math.max(0, lims.min_y) / stepY) * stepY;
         for (var gy = startGy; gy <= lims.max_y; gy += stepY) {
             var sy = toSvgY(gy);
             gridG.appendChild(svgEl("line", {
@@ -214,23 +224,39 @@
             "text-anchor": "middle",
             "pointer-events": "none",
             class: "pm-axis-label",
-        }, "Stage X (steps) · Soft limits X[" + lims.min_x + ", " + lims.max_x + "] Y[" + lims.min_y + ", " + lims.max_y + "]"));
+        }, "Stage X (steps) · Scan range X[" + travel.min_x + ", " + travel.max_x + "] Y[" + travel.min_y + ", " + travel.max_y + "]"));
 
         // Clipped plate layer (strictly within soft limits)
         var clipped = svgEl("g", { "clip-path": "url(#plate-soft-limit-clip)" });
 
         // 6 well circles
-        var rPx = (geom.well_radius_steps || 1700) * scale;
+        var rPx = radiusX * scale;
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (!Array.isArray(coords) || coords.length < 2) return;
-            clipped.appendChild(svgEl("circle", {
-                cx: toSvgX(coords[0]),
-                cy: toSvgY(coords[1]),
-                r: rPx,
-                "pointer-events": "none",
-                class: scanRunning ? "pm-well-circle is-scanning" : "pm-well-circle",
+            var outline = {
+                cx: toSvgX(coords[0]), cy: toSvgY(coords[1]),
+                rx: rPx, ry: radiusY * scale
+            };
+            var wellClipId = "pm-well-" + name;
+            var wellClip = svgEl("clipPath", { id: wellClipId });
+            wellClip.appendChild(svgEl("ellipse", outline));
+            defs.appendChild(wellClip);
+            clipped.appendChild(svgEl("ellipse", Object.assign({}, outline, {
+                fill: "#3276d4", "pointer-events": "none"
+            })));
+            var leftWell = bookmarks[name.replace("_right", "_left")];
+            var visibleRight = name.endsWith("_right") && leftWell
+                ? Math.min(10500, coords[0] + leftWell[0]) : 10500;
+            clipped.appendChild(svgEl("rect", {
+                x: toSvgX(0), y: toSvgY(6700),
+                width: toSvgX(visibleRight) - toSvgX(0), height: toSvgY(0) - toSvgY(6700),
+                fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
+                "pointer-events": "none"
             }));
+            clipped.appendChild(svgEl("ellipse", Object.assign({}, outline, {
+                fill: "none", stroke: "#5796dd", "stroke-width": 1.3, "pointer-events": "none"
+            })));
         });
 
         // Build lookup sets for live scan progress
@@ -266,8 +292,8 @@
         });
 
         // Reachable tile coordinate grid (always shown within soft limits)
-        var tileW = (geom.step_x || 300) * scale;
-        var tileH = (geom.step_y || 300) * scale;
+        var tileW = (geom.step_x || 187) * scale;
+        var tileH = (geom.step_y || 178) * scale;
         var tilesG = svgEl("g");
 
         flatTiles.forEach(function (tile, idx) {
@@ -313,6 +339,13 @@
                 class: dotClass,
             }));
         });
+        // Photo footprints stop at the Home-relative right travel boundary.
+        var coverageClip = svgEl("clipPath", { id: "plate-coverage-clip" });
+        coverageClip.appendChild(svgEl("rect", {
+            x: toSvgX(0), y: oy, width: toSvgX(10500) - toSvgX(0), height: toSvgY(0) - oy
+        }));
+        defs.appendChild(coverageClip);
+        tilesG.setAttribute("clip-path", "url(#plate-coverage-clip)");
         clipped.appendChild(tilesG);
 
         // Snake path overlay (ONLY during scanning)
@@ -353,6 +386,12 @@
         }
 
         svg.appendChild(clipped);
+        svg.appendChild(svgEl("rect", {
+            x: toSvgX(0), y: toSvgY(6700),
+            width: toSvgX(10500) - toSvgX(0), height: toSvgY(0) - toSvgY(6700),
+            fill: "none", stroke: "#c33939", "stroke-width": 1.4,
+            "stroke-dasharray": "6 4", "pointer-events": "none"
+        }));
 
         // Well labels (positioned cleanly above each well so they never cover center tiles)
         Object.keys(bookmarks).forEach(function (name) {

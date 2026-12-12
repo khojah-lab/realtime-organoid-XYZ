@@ -203,7 +203,10 @@ def nav_reset_to():
     nav = get_navigator()
     if name not in nav.bookmarks:
         return jsonify({"error": f"Unknown bookmark '{name}'"}), 400
-    pos = nav.force_sync_to_bookmark(name)
+    try:
+        pos = nav.force_sync_to_bookmark(name)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
     log_event(
         f"NAV_SYNC             Synced to {name} -> (X={pos['x']:+d}, Y={pos['y']:+d}) [no motion]"
     )
@@ -223,7 +226,10 @@ def nav_set_position():
     except (KeyError, ValueError, TypeError):
         return jsonify({"error": "Provide integer 'x' and 'y'"}), 400
     nav = get_navigator()
-    pos = nav.set_current_position(tx, ty)
+    try:
+        pos = nav.set_current_position(tx, ty)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
     log_event(
         f"NAV_SET_POS          Set current position -> (X={pos['x']:+d}, Y={pos['y']:+d}) [no motion]"
     )

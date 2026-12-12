@@ -253,9 +253,19 @@ def _run_reserved_scan(cancel):
             finish_scan_status(cancel, "6-well scan stopped.", result)
 
 
+def _move_scan_stage(nav, x, y, cancel):
+    pos = nav.move_to(x, y, cancel=cancel)
+    if not cancel.is_set() and (pos["x"], pos["y"]) != (x, y):
+        raise StageLimitError(
+            f"Scan target ({x}, {y}) could not be reached. Stage stopped at "
+            f"({pos['x']}, {pos['y']})."
+        )
+    return pos
+
+
 def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None:
     """
-    Execute the fixed-order 6-well circular scan (default 493 photos),
+    Execute the fixed-order 6-well circular scan (default 1319 photos),
     starting and ending at (0, 0), registering every JPEG through
     `storage_manager` (for Drive/S3 `<YYYY-MM-DD>/<well>/` upload)
     and writing a timing summary JSON under `timing_data/`.
@@ -329,7 +339,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
                 scan_status["current_step"] = "Moving to (0, 0) start landmark..."
                 emit_socket_event("scan_status", scan_status)
                 t_init = time.perf_counter()
-                nav.move_to(0, 0, cancel=cancel)
+                _move_scan_stage(nav, 0, 0, cancel)
                 initial_move_to_zero_sec = time.perf_counter() - t_init
                 if cancel.is_set():
                     status_label = "stopped"
@@ -374,7 +384,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
                     emit_socket_event("scan_status", get_scan_status())
 
                     t0 = time.perf_counter()
-                    pos = nav.move_to(tx, ty, cancel=cancel)
+                    pos = _move_scan_stage(nav, tx, ty, cancel)
                     t_move = time.perf_counter() - t0
                     well_move_sec += t_move
                     total_move_sec += t_move
@@ -425,7 +435,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
             scan_status["current_step"] = "Returning to (0, 0) landmark..."
             emit_socket_event("scan_status", get_scan_status())
             t_ret = time.perf_counter()
-            pos = nav.move_to(0, 0, cancel=cancel)
+            pos = _move_scan_stage(nav, 0, 0, cancel)
             return_to_zero_sec = time.perf_counter() - t_ret
             if cancel.is_set():
                 status_label = "stopped"
@@ -450,6 +460,9 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
 
         except StageLimitError:
             status_label = "limit_stop"
+            raise
+        except Exception:
+            status_label = "failed"
             raise
         finally:
             set_led(False)
@@ -703,6 +716,7 @@ def _scan_scheduler_loop():
                 if _schedule["enabled"]:
                     # The final eligible slot has passed. Also applies after a restart.
                     _schedule = dict(_schedule, enabled=False)
+                    persist_schedule(_schedule)
                     emit_socket_event("scan_schedule", dict(_schedule))
                 _schedule_changed.wait()
                 continue
