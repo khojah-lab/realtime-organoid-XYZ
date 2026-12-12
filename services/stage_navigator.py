@@ -61,6 +61,8 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
     "top_left": ("left", "bottom"),
 }
 _navigator_instance: "StageNavigator | None" = None
+from services.plate_calibration import FRAME, well_radii, inside_well
+
 HOME_TRAVEL_MAX = {"x": 10500, "y": 6700}
 
 _navigator_lock = threading.Lock()
@@ -93,6 +95,8 @@ class StageNavigator:
 
         self._axis_locks = {axis: threading.Lock() for axis in HOME_TRAVEL_MAX}
         self.state: dict = {
+            "coordinate_frame": FRAME,
+            "needs_home_xy": True,
             "updated_at": None,
             "focus_saved": False,
             "saved_height": None,
@@ -138,7 +142,12 @@ class StageNavigator:
         try:
             with open(self.state_path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
+            if not isinstance(loaded, dict) or loaded.get("coordinate_frame") != FRAME:
+                self.state["position_uncertain"] = True
+                self.save_state()
+                return
             if isinstance(loaded, dict):
+                self.state["needs_home_xy"] = loaded.get("needs_home_xy", True)
                 self.state["movement_limits_enabled"] = loaded.get("movement_limits_enabled") is True
                 for key in ("current_position", "home_offset", "soft_limits", "bookmarks", "geometry"):
                     if isinstance(loaded.get(key), dict):
@@ -172,6 +181,8 @@ class StageNavigator:
         """Return a shallow serializable copy of the current stage state."""
         with self._lock:
             return {
+                "needs_home_xy": self.state["needs_home_xy"],
+                "well_radii": {w: well_radii(w, self.geometry["well_radius_steps"]) for w in self.bookmarks},
                 "updated_at": self.state["updated_at"],
                 "in_motion": self.state["in_motion"],
                 "position_uncertain": self.state["position_uncertain"],
@@ -596,7 +607,9 @@ class StageNavigator:
 
         # Symmetric rows from bottom (center_y - max_ky*sy) to top (center_y + max_ky*sy)
         # so (center_x, center_y) is always included as the central tile.
-        radius_y = r * 1600 / 1665
+        well = next((w for w, xy in self.bookmarks.items() if tuple(xy) == (center_x, center_y)), "")
+        radii = well_radii(well, r)
+        radius_y = max(radii[2:])
         max_ky = int(math.floor(radius_y / sy))
         y_offsets = [k * sy for k in range(-max_ky, max_ky + 1)]
 
@@ -605,15 +618,11 @@ class StageNavigator:
             if not (lims["min_y"] <= y <= lims["max_y"]):
                 continue
 
-            x_half = r * math.sqrt(max(0.0, 1 - (dy / radius_y) ** 2))
-
-            # Build symmetric X offsets around center_x within [-x_half, +x_half]
-            max_k = int(math.floor(x_half / sx))
-            x_coords = [center_x + k * sx for k in range(-max_k, max_k + 1)]
-            # Keep only tiles within soft X limits and circle radius
             x_coords = [
-                x for x in x_coords
-                if (lims["min_x"] <= x <= lims["max_x"])
+                center_x + k * sx
+                for k in range(-int(radii[0] // sx), int(radii[1] // sx) + 1)
+                if lims["min_x"] <= center_x + k * sx <= lims["max_x"]
+                and inside_well(k * sx, dy, radii)
             ]
 
             # Snake / boustrophedon ordering: even rows left->right, odd rows right->left

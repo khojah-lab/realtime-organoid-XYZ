@@ -40,7 +40,26 @@ class SixWellAutoscanTests(unittest.TestCase):
         self._stepper_patch.stop()
 
     def _make_nav(self, tmp_dir: Path) -> StageNavigator:
-        return StageNavigator(state_path=tmp_dir / "stage_position.json", step_delay=0.0)
+        nav = StageNavigator(state_path=tmp_dir / "stage_position.json", step_delay=0.0)
+        nav.state.update(needs_home_xy=False, saved_height=0)
+        return nav
+
+    def test_legacy_state_cannot_restore_old_origin_or_height(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "stage_position.json"
+            path.write_text(json.dumps({
+                "bookmarks": {"bottom_left": [0, 0]},
+                "soft_limits": {"max_x": 9300, "min_y": -1200},
+                "geometry": {"step_x": 300}, "saved_height": 240,
+                "current_position": {"x": 300, "y": -200, "z": 240},
+            }))
+            for _ in range(2):
+                nav = StageNavigator(path)
+                self.assertEqual(nav.bookmarks["bottom_left"], [850, 1130])
+                self.assertEqual(nav.soft_limits, dict(min_x=0, max_x=10500, min_y=0, max_y=6700))
+                self.assertEqual(nav.geometry["step_x"], 187)
+                self.assertIsNone(nav.state["saved_height"])
+                self.assertTrue(nav.state["needs_home_xy"])
 
     def test_scan_aborts_before_capture_on_endstop(self):
         with tempfile.TemporaryDirectory() as d:
@@ -69,22 +88,22 @@ class SixWellAutoscanTests(unittest.TestCase):
                     scanner._run_scan("test", threading.Event(), timing_dir=Path(d))
                 capture.assert_not_called()
 
-    def test_default_plan_produces_exact_1319_tiles_with_expected_per_well_counts(self):
+    def test_default_plan_produces_exact_1360_tiles_with_expected_per_well_counts(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 1319)
+            self.assertEqual(plan["total_tiles"], 1360)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
-                    "bl": 180,
-                    "bm": 225,
-                    "br": 225,
-                    "tl": 199,
-                    "tm": 245,
-                    "tr": 245,
+                    "bl": 169,
+                    "bm": 230,
+                    "br": 246,
+                    "tl": 190,
+                    "tm": 254,
+                    "tr": 271,
                 },
             )
 
@@ -105,7 +124,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 260772)
+            self.assertEqual(total_steps, 265044)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -335,7 +354,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(len(verify_events), 1)
             self.assertEqual(verify_events[0]["well"], "all_6_wells")
 
-            self.assertEqual(len(captured_names), 18)
+            self.assertEqual(len(captured_names), 12)
             for name in captured_names:
                 self.assertRegex(name, FILENAME_RE)
 
@@ -347,7 +366,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(report["initial_position"], {"x": 8000, "y": 4000})
             self.assertEqual(report["start_position"], {"x": 0, "y": 0})
             self.assertEqual(report["well_order"], ["bl", "bm", "br", "tr", "tm", "tl"])
-            self.assertEqual(report["tiles_captured"], 18)
+            self.assertEqual(report["tiles_captured"], 12)
             self.assertEqual(report["tiles_failed"], 0)
             self.assertEqual(len(report["per_well"]), 6)
 
@@ -397,7 +416,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 1319)
+        self.assertEqual(payload["total_tiles"], 1360)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)
@@ -472,14 +491,14 @@ class SixWellAutoscanTests(unittest.TestCase):
                 if p["phase"] == "scanning" and p["current_tile_index"] is not None
             ]
             self.assertEqual(tile_events[0]["current_tile_index"], 0)
-            self.assertEqual(tile_events[-1]["current_tile_index"], 17)
-            self.assertEqual(tile_events[0]["total_tiles"], 18)
+            self.assertEqual(tile_events[-1]["current_tile_index"], 11)
+            self.assertEqual(tile_events[0]["total_tiles"], 12)
 
             returning_events = [p for p in progress_events if p["phase"] == "returning_to_zero"]
             self.assertEqual(len(returning_events), 1)
             self.assertIsNone(returning_events[0]["current_tile_index"])
             self.assertEqual(returning_events[0]["failed_indices"], [1])
-            self.assertEqual(len(returning_events[0]["completed_indices"]), 17)
+            self.assertEqual(len(returning_events[0]["completed_indices"]), 11)
             self.assertNotIn(1, returning_events[0]["completed_indices"])
 
             # Final emitted status after finish_scan_status resets scan_progress to None

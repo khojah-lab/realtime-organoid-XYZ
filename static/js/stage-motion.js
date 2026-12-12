@@ -14,6 +14,8 @@ function formatSigned(val) {
 
 function updateNavUI(state) {
     if (!state) return;
+    $("#plate-calibration-status").text(state.needs_home_xy ? "Run Home XY to establish the plate origin." :
+        state.saved_height == null ? "Focus at the scan height, then choose Save Height." : "");
     var limits = $("#movement-limits");
     if (typeof state.movement_limits_enabled === "boolean" && !limits.data("saving")) {
         limits.prop("checked", state.movement_limits_enabled).prop("disabled", false);

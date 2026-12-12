@@ -265,15 +265,21 @@ def _move_scan_stage(nav, x, y, cancel):
 
 def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None:
     """
-    Execute the fixed-order 6-well circular scan (default 1319 photos),
+    Execute the fixed-order 6-well circular scan using the calibrated plate geometry,
     starting and ending at (0, 0), registering every JPEG through
     `storage_manager` (for Drive/S3 `<YYYY-MM-DD>/<well>/` upload)
     and writing a timing summary JSON under `timing_data/`.
     """
     nav = get_navigator()
+    if nav.state.get("needs_home_xy"):
+        raise ValueError("Run Home XY for the new plate coordinate frame before scanning.")
     if nav.state.get("position_uncertain"):
         raise ValueError("Stage position uncertain. Align to a known well and Sync before scanning.")
 
+    if nav.state.get("saved_height") is None:
+        raise ValueError("Focus at the new scan height and select Save Height before scanning.")
+    if any(nav.state["home_offset"].values()):
+        raise ValueError("Run Home XY to restore the plate coordinate frame before scanning.")
     geom = dict(nav.geometry)
     radius = int(geom["well_radius_steps"])
     step_x = int(geom["step_x"])
@@ -335,6 +341,8 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
 
     with Timer("FULL_SCAN"):
         try:
+            if not cancel.is_set() and nav.pos["z"] != nav.state["saved_height"]:
+                nav.move_to(nav.pos["x"], nav.pos["y"], target_z=nav.state["saved_height"], cancel=cancel)
             if (int(nav.pos["x"]), int(nav.pos["y"])) != (0, 0):
                 scan_status["current_step"] = "Moving to (0, 0) start landmark..."
                 emit_socket_event("scan_status", scan_status)

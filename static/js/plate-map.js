@@ -133,13 +133,12 @@
         var cam = navState.current_position || { x: 0, y: 0 };
         var isUncertain = !!navState.position_uncertain;
 
-        var radiusX = geom.well_radius_steps || 1665;
-        var radiusY = radiusX * 1600 / 1665;
-        Object.values(bookmarks).forEach(function (center) {
-            lims.min_x = Math.min(lims.min_x, center[0] - radiusX - 150);
-            lims.max_x = Math.max(lims.max_x, center[0] + radiusX + 150);
-            lims.min_y = Math.min(lims.min_y, center[1] - radiusY - 150);
-            lims.max_y = Math.max(lims.max_y, center[1] + radiusY + 350);
+        Object.keys(bookmarks).forEach(function (name) {
+            var center = bookmarks[name], radii = navState.well_radii[name];
+            lims.min_x = Math.min(lims.min_x, center[0] - radii[0] - 150);
+            lims.max_x = Math.max(lims.max_x, center[0] + radii[1] + 150);
+            lims.min_y = Math.min(lims.min_y, center[1] - radii[2] - 150);
+            lims.max_y = Math.max(lims.max_y, center[1] + radii[3] + 350);
         });
         var spanX = Math.max(1, lims.max_x - lims.min_x);
         var spanY = Math.max(1, lims.max_y - lims.min_y);
@@ -230,31 +229,33 @@
         var clipped = svgEl("g", { "clip-path": "url(#plate-soft-limit-clip)" });
 
         // 6 well circles
-        var rPx = radiusX * scale;
+        
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (!Array.isArray(coords) || coords.length < 2) return;
-            var outline = {
-                cx: toSvgX(coords[0]), cy: toSvgY(coords[1]),
-                rx: rPx, ry: radiusY * scale
-            };
+            var radii = navState.well_radii[name].map(function (v) { return v * scale; });
+            var left = radii[0], right = radii[1], bottom = radii[2], top = radii[3];
+            var cx = toSvgX(coords[0]), cy = toSvgY(coords[1]);
+            var outline = {d: [
+                "M", cx-left, cy, "a", left, top, 0, 0, 1, left, -top,
+                "a", right, top, 0, 0, 1, right, top,
+                "a", right, bottom, 0, 0, 1, -right, bottom,
+                "a", left, bottom, 0, 0, 1, -left, -bottom, "Z"
+            ].join(" ")};
             var wellClipId = "pm-well-" + name;
             var wellClip = svgEl("clipPath", { id: wellClipId });
-            wellClip.appendChild(svgEl("ellipse", outline));
+            wellClip.appendChild(svgEl("path", outline));
             defs.appendChild(wellClip);
-            clipped.appendChild(svgEl("ellipse", Object.assign({}, outline, {
+            clipped.appendChild(svgEl("path", Object.assign({}, outline, {
                 fill: "#3276d4", "pointer-events": "none"
             })));
-            var leftWell = bookmarks[name.replace("_right", "_left")];
-            var visibleRight = name.endsWith("_right") && leftWell
-                ? Math.min(10500, coords[0] + leftWell[0]) : 10500;
             clipped.appendChild(svgEl("rect", {
                 x: toSvgX(0), y: toSvgY(6700),
-                width: toSvgX(visibleRight) - toSvgX(0), height: toSvgY(0) - toSvgY(6700),
+                width: toSvgX(travel.max_x) - toSvgX(0), height: toSvgY(0) - toSvgY(6700),
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
-            clipped.appendChild(svgEl("ellipse", Object.assign({}, outline, {
+            clipped.appendChild(svgEl("path", Object.assign({}, outline, {
                 fill: "none", stroke: "#5796dd", "stroke-width": 1.3, "pointer-events": "none"
             })));
         });

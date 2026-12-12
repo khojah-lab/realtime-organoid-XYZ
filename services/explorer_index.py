@@ -39,6 +39,7 @@ import cv2
 import numpy as np
 
 from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
+from services.plate_calibration import FRAME, inside_well, well_radii
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
 # Visual 2x3 plate layout (top row left->right, bottom row left->right)
@@ -105,9 +106,9 @@ def build_plate_geometry(
     sx = int(step_x if step_x is not None else nav.geometry["step_x"])
     sy = int(step_y if step_y is not None else nav.geometry["step_y"])
 
-    max_kx = int(math.floor(r / sx))
-    radius_y = r * 1600 / 1665
-    max_ky = int(math.floor(radius_y / sy))
+    radii = {well: well_radii(well, r) for well in PLATE_LAYOUT_WELLS}
+    max_kx = int(max(max(v[:2]) for v in radii.values()) // sx)
+    max_ky = int(max(max(v[2:]) for v in radii.values()) // sy)
     grid_cols = 2 * max_kx + 1
     grid_rows = 2 * max_ky + 1
 
@@ -127,7 +128,7 @@ def build_plate_geometry(
             for gc in range(grid_cols):
                 dx = (gc - max_kx) * sx
                 x = cx + dx
-                if abs(dx) > r * math.sqrt(max(0.0, 1 - (dy / radius_y) ** 2)):
+                if not inside_well(dx, dy, radii[well]):
                     continue
                 in_limits = (
                     lims["min_x"] <= x <= lims["max_x"]
@@ -166,6 +167,8 @@ def build_plate_geometry(
         "soft_limits": dict(lims),
         "grid_rows": grid_rows,
         "grid_cols": grid_cols,
+        "fov_width": nav.geometry.get("fov_width", 220),
+        "fov_height": nav.geometry.get("fov_height", 210),
         "atlas_tile_px": ATLAS_TILE_PX,
         "atlas_width": grid_cols * ATLAS_TILE_PX,
         "atlas_height": grid_rows * ATLAS_TILE_PX,
@@ -174,6 +177,14 @@ def build_plate_geometry(
         "total_clipped": total_clipped,
         "wells": wells_geom,
     }
+
+
+def _tile_thumbnail(img, geometry):
+    height, width = img.shape[:2]
+    w = max(1, min(width, round(width * geometry["step_x"] / geometry["fov_width"])))
+    h = max(1, min(height, round(height * geometry["step_y"] / geometry["fov_height"])))
+    left, top = (width - w) // 2, (height - h) // 2
+    return cv2.resize(img[top:top+h, left:left+w], (ATLAS_TILE_PX, ATLAS_TILE_PX), interpolation=cv2.INTER_AREA)
 
 
 def _draw_clipped_cell(canvas: np.ndarray, x0: int, y0: int, size: int) -> None:
@@ -375,8 +386,7 @@ class ExplorerIndex:
                         image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
                         if image is None:
                             raise ValueError(f"Unreadable Explorer tile: {path.name}")
-                        canvas[y0:y0+ATLAS_TILE_PX, x0:x0+ATLAS_TILE_PX] = cv2.resize(
-                            image, (ATLAS_TILE_PX, ATLAS_TILE_PX), interpolation=cv2.INTER_AREA)
+                        canvas[y0:y0+ATLAS_TILE_PX, x0:x0+ATLAS_TILE_PX] = _tile_thumbnail(image, geometry)
 
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     list(pool.map(draw, geometry["wells"][well]["cells"]))
@@ -474,7 +484,7 @@ class ExplorerIndex:
                 scan_well_dir = self.cache_dir / "wells" / scan_id
                 scan_well_dir.mkdir(parents=True, exist_ok=True)
 
-                scan_revision = self._revision(scan["records"])
+                scan_revision = FRAME + self._revision(scan["records"])
                 marker = scan_well_dir / "source-revision"
                 changed = force or not marker.exists() or marker.read_text() != scan_revision
                 per_well: dict[str, dict[str, Path]] = {w: {} for w in PLATE_LAYOUT_WELLS}
@@ -519,9 +529,7 @@ class ExplorerIndex:
                                 _draw_missing_cell(canvas, x0, y0, ATLAS_TILE_PX)
                                 continue
 
-                            thumb = cv2.resize(
-                                img, (ATLAS_TILE_PX, ATLAS_TILE_PX), interpolation=cv2.INTER_AREA
-                            )
+                            thumb = _tile_thumbnail(img, geometry)
                             canvas[y0:y0 + ATLAS_TILE_PX, x0:x0 + ATLAS_TILE_PX] = thumb
 
                             # Tiny 8x8 grayscale fingerprint for longitudinal growth/activity score
