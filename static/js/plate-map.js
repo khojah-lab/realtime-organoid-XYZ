@@ -251,7 +251,9 @@
                 "pointer-events": "none"
             }));
             clipped.appendChild(svgEl("circle", Object.assign({}, outline, {
-                fill: "none", stroke: "#5796dd", "stroke-width": 1.3, "pointer-events": "none"
+                fill: "none", stroke: name === "bottom_right" ? "#8a9cae" : "#5796dd",
+                "stroke-dasharray": name === "bottom_right" ? "3 3" : "none",
+                "stroke-width": name === "bottom_right" ? 0.8 : 1.3, "pointer-events": "none"
             })));
         });
 
@@ -385,6 +387,17 @@
 
         var edge = navState.br_upper_edge_offset;
         if (edge && bookmarks.bottom_right) {
+            // Use the same two upper ellipse quadrants as the BR scan planner.
+            var br = bookmarks.bottom_right, radii = navState.well_radii.bottom_right;
+            var topPx = radii[3] * scale * yRatio;
+            var rim = svgEl("path", {
+                d: ["M", toSvgX(br[0]-radii[0]), toSvgY(br[1]),
+                    "A", radii[0]*scale, topPx, 0, 0, 1, toSvgX(br[0]), toSvgY(br[1]+radii[3]),
+                    "A", radii[1]*scale, topPx, 0, 0, 1, toSvgX(br[0]+radii[1]), toSvgY(br[1])].join(" "),
+                fill: "none", stroke: "#963e75", "stroke-width": 1.4,
+                "clip-path": "url(#pm-travel-tiles)", "pointer-events": "none"
+            });
+            clipped.appendChild(rim);
             var edgeX = bookmarks.bottom_right[0] + edge[0];
             var edgeY = bookmarks.bottom_right[1] + edge[1];
             var edgeMark = svgEl("circle", {cx: toSvgX(edgeX), cy: toSvgY(edgeY),
@@ -526,7 +539,8 @@
             if (scanRunning) {
                 text += " · #" + (idx + 1) + "/" + flatTiles.length;
             }
-            tooltip.textContent = text + " · photo " + fovWidth + " × " + fovHeight + " steps";
+            var live = navState.current_position;
+            tooltip.textContent = "Tile " + text + (live ? " · Camera (" + live.x + ", " + live.y + ")" : "") + " · photo " + fovWidth + " × " + fovHeight + " steps";
             tooltip.hidden = false;
 
             var wrapRect = container.getBoundingClientRect();
