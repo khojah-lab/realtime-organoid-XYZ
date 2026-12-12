@@ -136,11 +136,12 @@
         var displayRadius = geom.well_radius_steps || 1665;
         var verticalRadius = navState.well_radii.top_middle[3];
         var yRatio = displayRadius / verticalRadius;
-        Object.values(bookmarks).forEach(function (center) {
-            lims.min_x = Math.min(lims.min_x, center[0] - displayRadius - 150);
-            lims.max_x = Math.max(lims.max_x, center[0] + displayRadius + 150);
-            lims.min_y = Math.min(lims.min_y, center[1] - verticalRadius - 150);
-            lims.max_y = Math.max(lims.max_y, center[1] + verticalRadius + 350);
+        Object.keys(bookmarks).forEach(function (name) {
+            var center = bookmarks[name], bounds = navState.well_radii[name];
+            lims.min_x = Math.min(lims.min_x, center[0] - bounds[0] - 150);
+            lims.max_x = Math.max(lims.max_x, center[0] + bounds[1] + 150);
+            lims.min_y = Math.min(lims.min_y, center[1] - bounds[2] - 150);
+            lims.max_y = Math.max(lims.max_y, center[1] + bounds[3] + 350);
         });
         var spanX = Math.max(1, lims.max_x - lims.min_x);
         var spanY = Math.max(1, lims.max_y - lims.min_y);
@@ -231,17 +232,27 @@
         var clipped = svgEl("g", { "clip-path": "url(#plate-soft-limit-clip)" });
 
 
-        // 6 well circles
+        var wellBorders = svgEl("g", {"pointer-events": "none"});
+        var tileLayers = {};
         
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (!Array.isArray(coords) || coords.length < 2) return;
-            var outline = {cx: toSvgX(coords[0]), cy: toSvgY(coords[1]), r: displayRadius * scale};
+            var radii = navState.well_radii[name];
+            var left = radii[0] * scale, right = radii[1] * scale;
+            var bottom = radii[2] * scale * yRatio, top = radii[3] * scale * yRatio;
+            var cx = toSvgX(coords[0]), cy = toSvgY(coords[1]);
+            var outline = {d: [
+                "M", cx-left, cy, "a", left, top, 0, 0, 1, left, -top,
+                "a", right, top, 0, 0, 1, right, top,
+                "a", right, bottom, 0, 0, 1, -right, bottom,
+                "a", left, bottom, 0, 0, 1, -left, -bottom, "Z"
+            ].join(" ")};
             var wellClipId = "pm-well-" + name;
             var wellClip = svgEl("clipPath", { id: wellClipId });
-            wellClip.appendChild(svgEl("circle", outline));
+            wellClip.appendChild(svgEl("path", outline));
             defs.appendChild(wellClip);
-            clipped.appendChild(svgEl("circle", Object.assign({}, outline, {
+            clipped.appendChild(svgEl("path", Object.assign({}, outline, {
                 fill: "#163d82", "pointer-events": "none"
             })));
             clipped.appendChild(svgEl("rect", {
@@ -250,11 +261,10 @@
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
-            clipped.appendChild(svgEl("circle", Object.assign({}, outline, {
-                fill: "none", stroke: name === "bottom_right" ? "#8a9cae" : "#5796dd",
-                "stroke-dasharray": name === "bottom_right" ? "3 3" : "none",
-                "stroke-width": name === "bottom_right" ? 0.8 : 1.3, "pointer-events": "none"
+            wellBorders.appendChild(svgEl("path", Object.assign({}, outline, {
+                fill: "none", stroke: "#5796dd", "stroke-width": 1.3
             })));
+            tileLayers[name] = svgEl("g", {"clip-path": "url(#" + wellClipId + ")"});
         });
 
         // Build lookup sets for live scan progress
@@ -293,6 +303,7 @@
         var tileW = (geom.step_x || 187) * scale;
         var tileH = (geom.step_y || 178) * scale * yRatio;
         var tilesG = svgEl("g");
+        Object.values(tileLayers).forEach(function (layer) { tilesG.appendChild(layer); });
 
         flatTiles.forEach(function (tile, idx) {
             var isCenter = !!centerKeys[tile.x + "," + tile.y];
@@ -321,7 +332,7 @@
 
             var tx = toSvgX(tile.x);
             var ty = toSvgY(tile.y);
-            tilesG.appendChild(svgEl("rect", {
+            tileLayers[tile.well].appendChild(svgEl("rect", {
                 x: tx - tileW / 2,
                 y: ty - tileH / 2,
                 width: tileW,
@@ -329,7 +340,7 @@
                 class: tileClass,
                 "data-idx": String(idx),
             }));
-            tilesG.appendChild(svgEl("circle", {
+            tileLayers[tile.well].appendChild(svgEl("circle", {
                 cx: tx,
                 cy: ty,
                 r: (!scanRunning && isCenter) ? "1.8" : "1.4",
@@ -385,26 +396,7 @@
             }
         }
 
-        var edge = navState.br_upper_edge_offset;
-        if (edge && bookmarks.bottom_right) {
-            // Use the same two upper ellipse quadrants as the BR scan planner.
-            var br = bookmarks.bottom_right, radii = navState.well_radii.bottom_right;
-            var topPx = radii[3] * scale * yRatio;
-            var rim = svgEl("path", {
-                d: ["M", toSvgX(br[0]-radii[0]), toSvgY(br[1]),
-                    "A", radii[0]*scale, topPx, 0, 0, 1, toSvgX(br[0]), toSvgY(br[1]+radii[3]),
-                    "A", radii[1]*scale, topPx, 0, 0, 1, toSvgX(br[0]+radii[1]), toSvgY(br[1])].join(" "),
-                fill: "none", stroke: "#963e75", "stroke-width": 1.4,
-                "clip-path": "url(#pm-travel-tiles)", "pointer-events": "none"
-            });
-            clipped.appendChild(rim);
-            var edgeX = bookmarks.bottom_right[0] + edge[0];
-            var edgeY = bookmarks.bottom_right[1] + edge[1];
-            var edgeMark = svgEl("circle", {cx: toSvgX(edgeX), cy: toSvgY(edgeY),
-                r: 2.4, fill: "#fff", stroke: "#963e75", "stroke-width": 1.5});
-            edgeMark.appendChild(svgEl("title", {}, "Measured BR upper rim (" + edgeX + ", " + edgeY + ")"));
-            clipped.appendChild(edgeMark);
-        }
+        clipped.appendChild(wellBorders);
         svg.appendChild(clipped);
         svg.appendChild(svgEl("rect", {
             x: toSvgX(travel.min_x), y: toSvgY(travel.max_y),
@@ -419,7 +411,7 @@
             if (!Array.isArray(coords) || coords.length < 2) return;
             var labelText = WELL_SHORT_LABELS[name] || name;
             var lx = Math.max(lims.min_x + 380, Math.min(lims.max_x - 380, coords[0]));
-            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + verticalRadius + 90));
+            var ly = Math.max(lims.min_y + 320, Math.min(lims.max_y - 220, coords[1] + navState.well_radii[name][3] + 90));
             svg.appendChild(svgEl("text", {
                 x: toSvgX(lx),
                 y: toSvgY(ly),
