@@ -32,8 +32,8 @@
 
   // Client-side decoded Image cache for Tier 2 well atlases: key = `${scan_id}|${well}`
   const wellAtlasCache = new Map();
-  // Quick lookup: cellMap[well][coord_key] -> cell object
-  const cellMap = {};
+
+
 
   // ── DOM Shortcuts ─────────────────────────────────────────────
   const $ = (id) => document.getElementById(id);
@@ -75,7 +75,7 @@
     const wellsToWarm = new Set();
 
     if (state.mode === "plate") {
-      state.manifest.geometry.plate_order.forEach((w) => wellsToWarm.add(w));
+      scanGeometry().plate_order.forEach((w) => wellsToWarm.add(w));
     } else if (state.mode === "well") {
       wellsToWarm.add(state.selectedWell);
     } else if (state.mode === "single" && state.selectedCoord) {
@@ -94,8 +94,12 @@
     }
   }
 
-  function getCell(well, coordKey) {
-    return cellMap[well] ? cellMap[well][coordKey] : null;
+  function scanGeometry(scan = currentScan()) {
+    return (scan && state.manifest.geometries && state.manifest.geometries[scan.layout]) || state.manifest.geometry;
+  }
+
+  function getCell(well, coordKey, scan = currentScan()) {
+    return scanGeometry(scan).wells[well].cells.find(c => c.coord_key === coordKey);
   }
 
   function getActivityScore(well, coordKey) {
@@ -179,7 +183,7 @@
       if (top) {
         selectCoordinate(top.well, top.coord_key, false);
       } else {
-        const w = state.manifest.geometry.wells[state.selectedWell];
+        const w = scanGeometry().wells[state.selectedWell];
         const firstCap = w.cells.find((c) => c.status === "captured");
         if (firstCap) selectCoordinate(state.selectedWell, firstCap.coord_key, false);
       }
@@ -221,7 +225,7 @@
   function initPlateGrid() {
     const grid = $("plate-grid");
     grid.innerHTML = "";
-    const geom = state.manifest.geometry;
+    const geom = scanGeometry();
     $("plate-geom-summary").textContent =
       `${geom.total_captured} captured · ${geom.total_clipped} clipped · ${geom.grid_rows}×${geom.grid_cols} circular grid`;
 
@@ -259,7 +263,7 @@
   function renderPlateView() {
     const scan = currentScan();
     if (!scan) return;
-    for (const well of state.manifest.geometry.plate_order) {
+    for (const well of scanGeometry().plate_order) {
       const img = $(`plate-well-img-${well}`);
       if (img) img.src = wellUrl(scan.scan_id, well);
       const badge = $(`plate-heat-${well}`);
@@ -271,8 +275,8 @@
   function initWellSwitcher() {
     const sw = $("well-switcher");
     sw.innerHTML = "";
-    for (const well of state.manifest.geometry.plate_order) {
-      const winfo = state.manifest.geometry.wells[well];
+    for (const well of scanGeometry().plate_order) {
+      const winfo = scanGeometry().wells[well];
       const btn = document.createElement("button");
       btn.className = "well-pill" + (well === state.selectedWell ? " active" : "");
       btn.dataset.well = well;
@@ -284,7 +288,7 @@
 
   function renderWellOverlay() {
     const svg = $("well-overlay-svg");
-    const geom = state.manifest.geometry;
+    const geom = scanGeometry();
     const winfo = geom.wells[state.selectedWell];
     const tpx = geom.atlas_tile_px;
     svg.setAttribute("viewBox", `0 0 ${geom.atlas_width} ${geom.atlas_height}`);
@@ -335,7 +339,7 @@
   function renderWellTopList() {
     const list = $("well-top-list");
     list.innerHTML = "";
-    const winfo = state.manifest.geometry.wells[state.selectedWell];
+    const winfo = scanGeometry().wells[state.selectedWell];
     const ranked = winfo.cells
       .filter((c) => c.status === "captured")
       .map((c) => ({ cell: c, score: getActivityScore(state.selectedWell, c.coord_key) }))
@@ -381,14 +385,17 @@
   }
 
   // ── VIEW 3: Single Coordinate ─────────────────────────────────
-  function drawAtlasTileToCanvas(canvas, atlasImg, cell) {
+  function drawAtlasTileToCanvas(canvas, atlasImg, cell, scan = currentScan()) {
     if (!atlasImg || !cell) return;
-    const tpx = state.manifest.geometry.atlas_tile_px;
+    const tpx = scanGeometry().atlas_tile_px;
     if (canvas.width !== tpx || canvas.height !== tpx) {
       canvas.width = tpx;
       canvas.height = tpx;
     }
     const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, tpx, tpx);
+    cell = getCell(cell.well, cell.coord_key, scan);
+    if (!cell) return;
     ctx.drawImage(atlasImg, cell.gc * tpx, cell.gr * tpx, tpx, tpx, 0, 0, tpx, tpx);
   }
 
@@ -438,7 +445,7 @@
       strip.appendChild(item);
 
       loadWellAtlas(s.scan_id, state.selectedCoord.well).then((atlas) => {
-        drawAtlasTileToCanvas(c, atlas, state.selectedCoord);
+        drawAtlasTileToCanvas(c, atlas, state.selectedCoord, s);
       });
     }
   }
@@ -448,7 +455,7 @@
     const coord = state.selectedCoord;
     if (!scan || !coord) return;
 
-    const winfo = state.manifest.geometry.wells[coord.well];
+    const winfo = scanGeometry().wells[coord.well];
     $("single-title").textContent = `${winfo.label} · (${coord.x}, ${coord.y}) · r${coord.gr}, c${coord.gc}`;
     updateSinglePinButton();
 
@@ -518,7 +525,7 @@
     if (!hasPins) return;
 
     for (const pin of state.pinned) {
-      const winfo = state.manifest.geometry.wells[pin.well];
+      const winfo = scanGeometry().wells[pin.well];
       const card = document.createElement("div");
       card.className = "multi-card";
       card.dataset.pinKey = `${pin.well}|${pin.coord_key}`;
@@ -648,14 +655,6 @@
     const data = await resp.json();
     state.manifest = data;
     wellAtlasCache.clear();
-
-    // Build cellMap
-    for (const [well, winfo] of Object.entries(data.geometry.wells)) {
-      cellMap[well] = {};
-      for (const c of winfo.cells) {
-        cellMap[well][c.coord_key] = c;
-      }
-    }
 
     $("dataset-badge").textContent = `${data.scan_count} timepoints · ${data.total_images.toLocaleString()} images`;
 

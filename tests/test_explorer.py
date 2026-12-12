@@ -36,7 +36,7 @@ def _write_tile(path: Path, color_bgr: tuple[int, int, int], circle_r: int = 0) 
 
 class ExplorerTests(unittest.TestCase):
     def test_plate_geometry_matches_493_captured_and_113_clipped(self):
-        geom = build_plate_geometry()
+        geom = build_plate_geometry(legacy=True)
         self.assertEqual(geom["grid_rows"], 11)
         self.assertEqual(geom["grid_cols"], 11)
         self.assertEqual(geom["total_captured"], 493)
@@ -45,6 +45,30 @@ class ExplorerTests(unittest.TestCase):
         self.assertEqual(geom["wells"]["top_middle"]["clipped_count"], 0)
         self.assertEqual(geom["wells"]["bottom_left"]["captured_count"], 53)
         self.assertEqual(geom["wells"]["bottom_left"]["clipped_count"], 48)
+
+    def test_historical_plate_and_new_br_use_their_capture_coordinates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "images"
+            images.mkdir()
+            idx = reset_explorer_index(image_dir=images, cache_dir=root / "cache")
+            old = build_plate_geometry(legacy=True)
+            for well in old["wells"].values():
+                x, y = well["center"]
+                _write_tile(images / f"{well['short_id']}_{x}_{y}_20261202_233300.jpg", (55, 100, 175))
+            _write_tile(images / "br_9000_2732_20261212_100000.jpg", (60, 150, 200))
+            data = idx.build()
+            self.assertEqual([s["layout"] for s in data["scans"]], ["legacy", "current"])
+            for scan in data["scans"]:
+                geometry = data["geometries"][scan["layout"]]
+                for well, coords in scan["available"].items():
+                    if not coords:
+                        continue
+                    atlas = cv2.imread(str(idx.mosaic(scan["scan_id"], well)))
+                    cell = next(c for c in geometry["wells"][well]["cells"] if c["coord_key"] == coords[0])
+                    pixel = atlas[cell["gr"] * ATLAS_TILE_PX + 64, cell["gc"] * ATLAS_TILE_PX + 64]
+                    expected = (55, 100, 175) if scan["layout"] == "legacy" else (60, 150, 200)
+                    self.assertLess(np.max(np.abs(pixel.astype(int) - expected)), 6)
 
     def test_archive_only_and_mixed_scans(self):
         with tempfile.TemporaryDirectory() as tmp:

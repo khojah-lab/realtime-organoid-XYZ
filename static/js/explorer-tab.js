@@ -36,9 +36,14 @@
         return key;
     }
 
+    function scanGeometry(scan) {
+        scan = scan || state.scans[state.idx];
+        return state.manifest && ((scan && state.manifest.geometries && state.manifest.geometries[scan.layout]) || state.manifest.geometry);
+    }
+
     function getWellGeom(wellKey) {
-        if (!state.manifest || !state.manifest.geometry || !state.manifest.geometry.wells) return null;
-        return state.manifest.geometry.wells[wellKey] || null;
+        var geom = scanGeometry();
+        return geom && geom.wells[wellKey];
     }
 
     function getCellsByGrid(wellKey) {
@@ -108,7 +113,7 @@
         }
 
         // Fall back to nearest available tile within 1 tile step (handles shifted well centers on older scans)
-        var geom = state.manifest && state.manifest.geometry;
+        var geom = scanGeometry(scan);
         var maxDx = (geom && geom.step_x) || 300;
         var maxDy = (geom && geom.step_y) || 300;
         var best = null;
@@ -196,7 +201,7 @@
         var activeStr = "(" + state.coord.x + ", " + state.coord.y + ")";
         if (hoverLbl) hoverLbl.textContent = activeStr;
 
-        var geom = state.manifest && state.manifest.geometry;
+        var geom = scanGeometry();
         var rows = (geom && geom.grid_rows) || 11;
         var cols = (geom && geom.grid_cols) || 11;
         var byRC = {};
@@ -205,6 +210,7 @@
         });
 
         host.innerHTML = "";
+        host.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
         for (var r = 0; r < rows; r++) {
             for (var c = 0; c < cols; c++) {
                 var cell = byRC[r + "," + c];
@@ -254,6 +260,7 @@
                     '<span class="exp-well-sub">' + count + ' tiles</span>' +
                 '</div>' +
                 '<img class="exp-well-img" alt="' + w.short + ' mosaic" src="/api/explorer/well/' + encodeURIComponent(scan.scan_id) + '/' + encodeURIComponent(w.key) + "?v=" + scan.revision + '">';
+            if (w.key === "bottom_right") card.querySelector("img").style.objectFit = "contain";
             card.addEventListener("click", function () {
                 state.well = w.key;
                 if (el("exp-well-select")) el("exp-well-select").value = w.key;
@@ -264,7 +271,7 @@
     }
 
     function positionGridBox(boxEl, row, col) {
-        var geom = state.manifest && state.manifest.geometry;
+        var geom = scanGeometry();
         var rows = (geom && geom.grid_rows) || 11;
         var cols = (geom && geom.grid_cols) || 11;
         boxEl.style.left = ((col / cols) * 100) + "%";
@@ -274,6 +281,10 @@
     }
 
     function renderWellView(scan) {
+        var stage = el("exp-well-stage");
+        var geom = scanGeometry(scan);
+        if (stage) stage.style.aspectRatio = state.well === "bottom_right" && geom
+            ? geom.atlas_width + " / " + geom.atlas_height : "";
         var short = wellShort(state.well);
         var count = (scan.well_counts && scan.well_counts[state.well]) || 0;
         var title = el("exp-well-title");
@@ -377,7 +388,7 @@
 
         if (state.mode === "plate") renderPlateView(scan);
         if (state.mode === "well") renderWellView(scan);
-        if (state.mode === "coord") renderCoordView(scan);
+        if (state.mode === "coord") { populateCoordSelect(); renderCoordView(scan); }
     }
 
     function setMode(mode) {
@@ -472,7 +483,7 @@
         // Neighbor tile nudge in 1-Coord mode
         document.querySelectorAll("[data-exp-nudge]").forEach(function (btn) {
             btn.addEventListener("click", function () {
-                var geom = state.manifest && state.manifest.geometry;
+                var geom = scanGeometry();
                 var sx = (geom && geom.step_x) || 300;
                 var sy = (geom && geom.step_y) || 300;
                 var parts = btn.dataset.expNudge.split(",");
@@ -495,7 +506,7 @@
         var wellHi = el("exp-well-highlight");
         if (wellStage) {
             wellStage.addEventListener("mousemove", function (e) {
-                var geom = state.manifest && state.manifest.geometry;
+                var geom = scanGeometry();
                 var rows = (geom && geom.grid_rows) || 11;
                 var cols = (geom && geom.grid_cols) || 11;
                 var rect = wellStage.getBoundingClientRect();
@@ -527,7 +538,7 @@
                 if (wellTip) wellTip.hidden = true;
             });
             wellStage.addEventListener("click", function (e) {
-                var geom = state.manifest && state.manifest.geometry;
+                var geom = scanGeometry();
                 var rows = (geom && geom.grid_rows) || 11;
                 var cols = (geom && geom.grid_cols) || 11;
                 var rect = wellStage.getBoundingClientRect();

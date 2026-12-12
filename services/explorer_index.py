@@ -89,6 +89,7 @@ def get_explorer_dirs() -> tuple[Path, Path]:
 
 def build_plate_geometry(
     *,
+    legacy: bool = False,
     bookmarks: dict[str, list[int]] | None = None,
     soft_limits: dict[str, int] | None = None,
     radius: int | None = None,
@@ -109,6 +110,12 @@ def build_plate_geometry(
     radii = {well: well_radii(well, r) for well in PLATE_LAYOUT_WELLS}
     max_kx = int(max(max(v[:2]) for v in radii.values()) / sx + 0.5)
     max_ky = int(max(max(v[2:]) for v in radii.values()) / sy + 0.5)
+    if legacy:
+        bms = {row + "_" + col: [x, y] for row, y in (("top", 4000), ("bottom", 0))
+               for col, x in (("left", 0), ("middle", 4000), ("right", 8000))}
+        lims = dict(min_x=0, max_x=9300, min_y=-1200, max_y=6500)
+        r, sx, sy = 1700, 300, 300
+        max_kx = max_ky = r // sx
     grid_cols = 2 * max_kx + 1
     grid_rows = 2 * max_ky + 1
 
@@ -128,7 +135,8 @@ def build_plate_geometry(
             for gc in range(grid_cols):
                 dx = (gc - max_kx) * sx
                 x = cx + dx
-                if not tile_intersects_well(dx, dy, radii[well], sx, sy):
+                inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], sx, sy)
+                if not inside:
                     continue
                 in_limits = (
                     lims["min_x"] <= x <= lims["max_x"]
@@ -167,8 +175,8 @@ def build_plate_geometry(
         "soft_limits": dict(lims),
         "grid_rows": grid_rows,
         "grid_cols": grid_cols,
-        "fov_width": nav.geometry.get("fov_width", 220),
-        "fov_height": nav.geometry.get("fov_height", 210),
+        "fov_width": sx if legacy else nav.geometry.get("fov_width", 220),
+        "fov_height": sy if legacy else nav.geometry.get("fov_height", 210),
         "atlas_tile_px": ATLAS_TILE_PX,
         "atlas_width": grid_cols * ATLAS_TILE_PX,
         "atlas_height": grid_rows * ATLAS_TILE_PX,
@@ -368,7 +376,8 @@ class ExplorerIndex:
             target = folder / ((well or "plate") + ".jpg")
             if target.exists():
                 return target
-            geometry = manifest["geometry"]
+            entry = next(s for s in manifest["scans"] if s["scan_id"] == scan_id)
+            geometry = manifest["geometries"][entry["layout"]]
             if well:
                 canvas = np.full((geometry["atlas_height"], geometry["atlas_width"], 3),
                                  (14, 15, 20), dtype=np.uint8)
@@ -457,11 +466,12 @@ class ExplorerIndex:
 
             records = self._scan_image_files()
             remote = self._merge_archive(records) if self.include_archive else {}
-            revision = self._revision(records) + str(self._archive_failed)
+            layouts = {"current": build_plate_geometry(), "legacy": build_plate_geometry(legacy=True)}
+            layout_revision = hashlib.sha256(json.dumps(layouts, sort_keys=True).encode()).hexdigest()
+            revision = self._revision(records) + str(self._archive_failed) + layout_revision
             deferred = {}
             if check_changes and not force and self._manifest is not None and revision == self._source_revision:
                 return self._manifest
-            geometry = build_plate_geometry()
             scans = self._group_into_scans(records)
 
             tile_paths: dict[str, dict[str, dict[str, Path]]] = {}
@@ -469,22 +479,21 @@ class ExplorerIndex:
             coord_fingerprints: dict[str, list[np.ndarray]] = {}
             manifest_scans: list[dict[str, Any]] = []
 
-            grid_rows = geometry["grid_rows"]
-            grid_cols = geometry["grid_cols"]
-            atlas_w = geometry["atlas_width"]
-            atlas_h = geometry["atlas_height"]
-
-            # Precompute quick lookup of cell placement per well
-            well_cells: dict[str, dict[str, dict[str, Any]]] = {}
-            for well, winfo in geometry["wells"].items():
-                well_cells[well] = {c["coord_key"]: c for c in winfo["cells"]}
-
+            coordinates = {
+                key: {(well, cell["coord_key"]) for well, info in layout["wells"].items()
+                      for cell in info["cells"] if cell["status"] == "captured"}
+                for key, layout in layouts.items()
+            }
             for scan in scans:
                 scan_id = scan["scan_id"]
                 scan_well_dir = self.cache_dir / "wells" / scan_id
                 scan_well_dir.mkdir(parents=True, exist_ok=True)
 
-                scan_revision = FRAME + "-edge-grid-v4" + self._revision(scan["records"])
+                present = {(rec["well"], rec["coord_key"]) for rec in scan["records"]}
+                layout = max(layouts, key=lambda key: len(present & coordinates[key]))
+                geometry = layouts[layout]
+                atlas_w, atlas_h = geometry["atlas_width"], geometry["atlas_height"]
+                scan_revision = hashlib.sha256((layout + layout_revision + self._revision(scan["records"])).encode()).hexdigest()[:32]
                 marker = scan_well_dir / "source-revision"
                 changed = force or not marker.exists() or marker.read_text() != scan_revision
                 per_well: dict[str, dict[str, Path]] = {w: {} for w in PLATE_LAYOUT_WELLS}
@@ -572,6 +581,7 @@ class ExplorerIndex:
                 if changed and not archived:
                     marker.write_text(scan_revision)
                 manifest_scans.append({
+                    "layout": layout,
                     "archived": archived,
                     "revision": scan_revision,
                     "index": scan["index"],
@@ -629,7 +639,8 @@ class ExplorerIndex:
                 "archive_unavailable": self._archive_failed,
                 "total_images": len(records),
                 "scan_count": len(manifest_scans),
-                "geometry": geometry,
+                "geometries": layouts,
+                "geometry": layouts[manifest_scans[-1]["layout"] if manifest_scans else "current"],
                 "scans": manifest_scans,
                 "activity_scores": activity_scores,
                 "top_active": top_active,
@@ -730,7 +741,7 @@ class ExplorerIndex:
                         p = well_tiles.get(f"{int(x)},{int(y)}")
                         if p is None and well_tiles:
                             # Fallback to nearest tile within 1 tile step (handles shifted well centers on older scans)
-                            geom = manifest.get("geometry") or {}
+                            geom = manifest["geometries"][scan["layout"]]
                             max_dx = int(geom.get("step_x", 300))
                             max_dy = int(geom.get("step_y", 300))
                             best_p = None
