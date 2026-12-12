@@ -116,9 +116,9 @@
                 (isUncertain ? " (Uncertain)" : "") + '</span>' +
                 '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-center"></span>Well center</span>' +
                 '<span class="pm-leg-item"><span class="pm-dot pm-dot-origin"></span>Origin (0,0)</span>' +
-                '<span class="pm-leg-item pm-leg-hint">Click a tile to fill XY</span>';
+                '<span class="pm-leg-item pm-leg-hint">Hover: camera field · Click: fill XY</span>';
         }
-        legend.innerHTML += '<span class="pm-leg-item"><span class="pm-swatch" style="background:#3276d4"></span>Unseen area</span>';
+        legend.innerHTML += '<span class="pm-leg-item"><span class="pm-swatch" style="background:#163d82"></span>Outside scan range</span>';
     }
 
     function render() {
@@ -133,9 +133,7 @@
         var cam = navState.current_position || { x: 0, y: 0 };
         var isUncertain = !!navState.position_uncertain;
 
-        // One visual radius for the plate; keep all calibrated tile centers inside.
-        var displayRadius = Math.max(geom.well_radius_steps,
-            ...Object.values(navState.well_radii).flat());
+        var displayRadius = geom.well_radius_steps || 1665;
         var verticalRadius = Math.max(...Object.values(navState.well_radii).map(function (r) {
             return Math.max(r[2], r[3]);
         }));
@@ -234,7 +232,7 @@
         // Clipped plate layer (strictly within soft limits)
         var clipped = svgEl("g", { "clip-path": "url(#plate-soft-limit-clip)" });
 
-        var sideMasks = svgEl("g", {"pointer-events": "none"});
+
         // 6 well circles
         
         Object.keys(bookmarks).forEach(function (name) {
@@ -246,21 +244,11 @@
             wellClip.appendChild(svgEl("circle", outline));
             defs.appendChild(wellClip);
             clipped.appendChild(svgEl("circle", Object.assign({}, outline, {
-                fill: "#3276d4", "pointer-events": "none"
+                fill: "#163d82", "pointer-events": "none"
             })));
-            var left = bookmarks[name.replace("_right", "_left")];
-            var visibleRight = name.endsWith("_right") && left
-                ? coords[0] + left[0] - travel.min_x : travel.max_x;
-            if (name.endsWith("_right") && left) {
-                sideMasks.appendChild(svgEl("rect", {
-                    x: toSvgX(visibleRight), y: oy, width: drawW, height: drawH,
-                    fill: "#3276d4", "clip-path": "url(#" + wellClipId + ")"
-                }));
-            }
-            var rimTop = toSvgY(coords[1] + verticalRadius);
             clipped.appendChild(svgEl("rect", {
-                x: toSvgX(travel.min_x), y: rimTop,
-                width: toSvgX(visibleRight) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - rimTop,
+                x: toSvgX(travel.min_x), y: toSvgY(travel.max_y),
+                width: toSvgX(travel.max_x) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - toSvgY(travel.max_y),
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
@@ -349,15 +337,16 @@
                 class: dotClass,
             }));
         });
-        // Photo footprints stop at the Home-relative right travel boundary.
-        var coverageClip = svgEl("clipPath", { id: "plate-coverage-clip" });
-        coverageClip.appendChild(svgEl("rect", {
-            x: toSvgX(0), y: oy, width: toSvgX(10500) - toSvgX(0), height: toSvgY(0) - oy
+        var tileClip = svgEl("clipPath", { id: "pm-travel-tiles" });
+        tileClip.appendChild(svgEl("rect", {
+            x: toSvgX(travel.min_x), y: toSvgY(travel.max_y),
+            width: toSvgX(travel.max_x) - toSvgX(travel.min_x),
+            height: toSvgY(travel.min_y) - toSvgY(travel.max_y)
         }));
-        defs.appendChild(coverageClip);
-        tilesG.setAttribute("clip-path", "url(#plate-coverage-clip)");
+        defs.appendChild(tileClip);
+        tilesG.setAttribute("clip-path", "url(#pm-travel-tiles)");
         clipped.appendChild(tilesG);
-        clipped.appendChild(sideMasks);
+
 
         // Snake path overlay (ONLY during scanning)
         if (scanRunning && flatTiles.length > 0) {
@@ -398,8 +387,8 @@
 
         svg.appendChild(clipped);
         svg.appendChild(svgEl("rect", {
-            x: toSvgX(0), y: toSvgY(6700),
-            width: toSvgX(10500) - toSvgX(0), height: toSvgY(0) - toSvgY(6700),
+            x: toSvgX(travel.min_x), y: toSvgY(travel.max_y),
+            width: toSvgX(travel.max_x) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - toSvgY(travel.max_y),
             fill: "none", stroke: "#c33939", "stroke-width": 1.4,
             "stroke-dasharray": "6 4", "pointer-events": "none"
         }));
@@ -485,9 +474,18 @@
             warnEl: warnEl,
         };
 
+        // The cell is the stitched pitch. Show the uncropped camera frame on inspection.
+        var fovWidth = geom.fov_width || 220, fovHeight = geom.fov_height || 210;
+        var frame = svgEl("rect", {
+            width: fovWidth * scale, height: fovHeight * scale * yRatio,
+            fill: "none", stroke: "#a53570", "stroke-width": 1.7,
+            visibility: "hidden", "pointer-events": "none"
+        });
+        svg.appendChild(frame);
         // Tile-only hover & idle click-to-fill interaction
         var hoveredTile = null;
         function clearHover() {
+            frame.setAttribute("visibility", "hidden");
             if (hoveredTile) {
                 hoveredTile.classList.remove("is-hovered");
                 hoveredTile = null;
@@ -507,18 +505,21 @@
             hoveredTile = target;
             hoveredTile.classList.add("is-hovered");
 
-            if (!tooltip) return;
             var idx = parseInt(target.getAttribute("data-idx"), 10);
             var tile = flatTiles[idx];
             if (!tile) return;
 
+            frame.setAttribute("x", toSvgX(tile.x - fovWidth / 2));
+            frame.setAttribute("y", toSvgY(tile.y + fovHeight / 2));
+            frame.setAttribute("visibility", "visible");
+            if (!tooltip) return;
             var isCenterTile = !!centerKeys[tile.x + "," + tile.y];
             var text = tile.well + (isCenterTile ? " (center)" : "") +
                 " · (" + fmtSigned(tile.x) + ", " + fmtSigned(tile.y) + ")";
             if (scanRunning) {
                 text += " · #" + (idx + 1) + "/" + flatTiles.length;
             }
-            tooltip.textContent = text;
+            tooltip.textContent = text + " · photo " + fovWidth + " × " + fovHeight + " steps";
             tooltip.hidden = false;
 
             var wrapRect = container.getBoundingClientRect();

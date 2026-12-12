@@ -63,7 +63,7 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
 _navigator_instance: "StageNavigator | None" = None
 from services.plate_calibration import FRAME, well_radii, tile_intersects_well
 
-HOME_TRAVEL_MAX = {"x": 10500, "y": 6700}
+HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
 
 _navigator_lock = threading.Lock()
 
@@ -109,7 +109,7 @@ class StageNavigator:
             "movement_limits_enabled": False,
             "soft_limits": {
                 "min_x": 0,
-                "max_x": 10500,
+                "max_x": HOME_TRAVEL_MAX["x"],
                 "min_y": 0,
                 "max_y": 6700,
             },
@@ -152,6 +152,9 @@ class StageNavigator:
                 for key in ("current_position", "home_offset", "soft_limits", "bookmarks", "geometry"):
                     if isinstance(loaded.get(key), dict):
                         self.state[key].update(loaded[key])
+                if self.soft_limits["max_x"] > HOME_TRAVEL_MAX["x"]:
+                    self.soft_limits["max_x"] = HOME_TRAVEL_MAX["x"]
+                    self.soft_limits["min_x"] = min(self.soft_limits["min_x"], HOME_TRAVEL_MAX["x"])
                 self.state["in_motion"] = bool(loaded.get("in_motion", False))
                 self.state["position_uncertain"] = bool(loaded.get("position_uncertain", False))
                 self.state["focus_saved"] = loaded.get("focus_saved") is True
@@ -236,6 +239,8 @@ class StageNavigator:
             self.save_state()
 
     def set_soft_limits(self, min_x: int, max_x: int, min_y: int, max_y: int) -> None:
+        if min_x < 0 or min_y < 0 or max_x > HOME_TRAVEL_MAX["x"] or max_y > HOME_TRAVEL_MAX["y"]:
+            raise ValueError("Scan limits must fit X 0–10450 and Y 0–6700")
         if min_x > max_x or min_y > max_y:
             raise ValueError("min limit cannot exceed max limit")
         self.state["soft_limits"] = {
@@ -381,7 +386,7 @@ class StageNavigator:
     # ── Clamping & Safe Stepper Movement ──────────────────────
     def _relabel_xy(self, x: int, y: int) -> None:
         if not (0 <= x <= HOME_TRAVEL_MAX['x'] and 0 <= y <= HOME_TRAVEL_MAX['y']):
-            raise ValueError('XY position must be within X 0–10500 and Y 0–6700')
+            raise ValueError('XY position must be within X 0–10450 and Y 0–6700')
         for axis, value in (("x", x), ("y", y)):
             self.state["home_offset"][axis] += self.pos[axis] - value
             self.pos[axis] = value
