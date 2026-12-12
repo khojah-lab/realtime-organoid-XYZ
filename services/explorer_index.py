@@ -39,6 +39,7 @@ import cv2
 import numpy as np
 
 from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
+from services.br_alignment import align_atlas, registration_frame
 from services.plate_calibration import FRAME, tile_intersects_well, well_radii
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
@@ -385,6 +386,7 @@ class ExplorerIndex:
                                  (14, 15, 20), dtype=np.uint8)
                 tiles = self._tile_paths[scan_id][well]
 
+                frames = {}
                 def draw(cell):
                     x0, y0 = cell["gc"] * ATLAS_TILE_PX, cell["gr"] * ATLAS_TILE_PX
                     path = tiles.get(cell["coord_key"])
@@ -397,10 +399,15 @@ class ExplorerIndex:
                         image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
                         if image is None:
                             raise ValueError(f"Unreadable Explorer tile: {path.name}")
+                        if entry["layout"] == "current" and well == "bottom_right":
+                            frame = registration_frame(image, geometry)
+                            if frame is not None:
+                                frames[cell["gr"], cell["gc"]] = frame
                         canvas[y0:y0+ATLAS_TILE_PX, x0:x0+ATLAS_TILE_PX] = _tile_thumbnail(image, geometry)
 
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     list(pool.map(draw, geometry["wells"][well]["cells"]))
+                align_atlas(canvas, frames, ATLAS_TILE_PX)
             else:
                 wells = {w: cv2.imread(str(self.mosaic(scan_id, w))) for w in PLATE_LAYOUT_WELLS}
                 canvas = _plate_canvas(wells)
@@ -499,7 +506,7 @@ class ExplorerIndex:
                 layout = max(layouts, key=lambda key: len(present & coordinates[key]))
                 geometry = layouts[layout]
                 atlas_w, atlas_h = geometry["atlas_width"], geometry["atlas_height"]
-                scan_revision = hashlib.sha256((layout + layout_revision + self._revision(scan["records"])).encode()).hexdigest()[:32]
+                scan_revision = hashlib.sha256(("br-align-v1" + layout + layout_revision + self._revision(scan["records"])).encode()).hexdigest()[:32]
                 marker = scan_well_dir / "source-revision"
                 changed = force or not marker.exists() or marker.read_text() != scan_revision
                 per_well: dict[str, dict[str, Path]] = {w: {} for w in PLATE_LAYOUT_WELLS}
@@ -524,6 +531,7 @@ class ExplorerIndex:
                     need_well_build = changed or not w_path.exists()
 
                     if need_well_build:
+                        frames = {}
                         canvas = np.full((atlas_h, atlas_w, 3), (14, 15, 20), dtype=np.uint8)
                         for cell in geometry["wells"][well]["cells"]:
                             x0 = cell["gc"] * ATLAS_TILE_PX
@@ -544,6 +552,10 @@ class ExplorerIndex:
                                 _draw_missing_cell(canvas, x0, y0, ATLAS_TILE_PX)
                                 continue
 
+                            if layout == "current" and well == "bottom_right":
+                                frame = registration_frame(img, geometry)
+                                if frame is not None:
+                                    frames[cell["gr"], cell["gc"]] = frame
                             thumb = _tile_thumbnail(img, geometry)
                             canvas[y0:y0 + ATLAS_TILE_PX, x0:x0 + ATLAS_TILE_PX] = thumb
 
@@ -555,6 +567,7 @@ class ExplorerIndex:
                             ).astype(np.float32)
                             coord_fingerprints.setdefault(f"{well}|{ckey}", []).append(fp)
 
+                        align_atlas(canvas, frames, ATLAS_TILE_PX)
                         cv2.imwrite(str(w_path), canvas, [cv2.IMWRITE_JPEG_QUALITY, 84])
                         well_imgs_for_plate[well] = canvas
                     else:
