@@ -61,7 +61,7 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
     "top_left": ("left", "bottom"),
 }
 _navigator_instance: "StageNavigator | None" = None
-from services.plate_calibration import FRAME, well_radii, tile_intersects_well
+from services.plate_calibration import BR_UPPER_EDGE_OFFSET, FRAME, well_radii, tile_intersects_well
 
 HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
 
@@ -185,6 +185,7 @@ class StageNavigator:
         with self._lock:
             return {
                 "needs_home_xy": self.state["needs_home_xy"],
+                "br_upper_edge_offset": BR_UPPER_EDGE_OFFSET,
                 "well_radii": {w: well_radii(w, self.geometry["well_radius_steps"]) for w in self.bookmarks},
                 "updated_at": self.state["updated_at"],
                 "in_motion": self.state["in_motion"],

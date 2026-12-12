@@ -1,4 +1,8 @@
 """Home-release XY frame. Unmeasured edges use the opposite visible radius."""
+import math
+
+BR_UPPER_EDGE_OFFSET = (-100, 1800)  # (8900, 2930) relative to BR (9000, 1130)
+
 FRAME = "home-xy-10500x6700-v1"
 
 # Distances from the supplied centers to the measured centerline endpoints.
@@ -12,6 +16,9 @@ def well_radii(well, radius):
     row, _, column = well.partition("_")
     widths = COLUMN_RADII.get(column, (1665, 1665))
     heights = ROW_RADII.get(row, (1600, 1600))
+    if well == "bottom_right":
+        dx, dy = BR_UPPER_EDGE_OFFSET
+        heights = (heights[0], dy / math.sqrt(1 - (dx / widths[0]) ** 2))
     return tuple(value * radius / 1665 for value in (*widths, *heights))
 
 

@@ -484,7 +484,7 @@ class ExplorerIndex:
                 scan_well_dir = self.cache_dir / "wells" / scan_id
                 scan_well_dir.mkdir(parents=True, exist_ok=True)
 
-                scan_revision = FRAME + "-edge-grid-v3" + self._revision(scan["records"])
+                scan_revision = FRAME + "-edge-grid-v4" + self._revision(scan["records"])
                 marker = scan_well_dir / "source-revision"
                 changed = force or not marker.exists() or marker.read_text() != scan_revision
                 per_well: dict[str, dict[str, Path]] = {w: {} for w in PLATE_LAYOUT_WELLS}

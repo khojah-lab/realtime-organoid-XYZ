@@ -134,9 +134,7 @@
         var isUncertain = !!navState.position_uncertain;
 
         var displayRadius = geom.well_radius_steps || 1665;
-        var verticalRadius = Math.max(...Object.values(navState.well_radii).map(function (r) {
-            return Math.max(r[2], r[3]);
-        }));
+        var verticalRadius = navState.well_radii.top_middle[3];
         var yRatio = displayRadius / verticalRadius;
         Object.values(bookmarks).forEach(function (center) {
             lims.min_x = Math.min(lims.min_x, center[0] - displayRadius - 150);
@@ -385,6 +383,15 @@
             }
         }
 
+        var edge = navState.br_upper_edge_offset;
+        if (edge && bookmarks.bottom_right) {
+            var edgeX = bookmarks.bottom_right[0] + edge[0];
+            var edgeY = bookmarks.bottom_right[1] + edge[1];
+            var edgeMark = svgEl("circle", {cx: toSvgX(edgeX), cy: toSvgY(edgeY),
+                r: 2.4, fill: "#fff", stroke: "#963e75", "stroke-width": 1.5});
+            edgeMark.appendChild(svgEl("title", {}, "Measured BR upper rim (" + edgeX + ", " + edgeY + ")"));
+            clipped.appendChild(edgeMark);
+        }
         svg.appendChild(clipped);
         svg.appendChild(svgEl("rect", {
             x: toSvgX(travel.min_x), y: toSvgY(travel.max_y),
