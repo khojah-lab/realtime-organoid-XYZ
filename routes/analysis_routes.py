@@ -47,7 +47,10 @@ DATES_CACHE_SECONDS = 60
 @analysis_bp.route("/scan_now", methods=["POST"])
 def scan_now():
     """Trigger an immediate 6-well automated scan in a background thread."""
-    threading.Thread(target=run_scan, daemon=True).start()
+    well = request.form.get("well") or None
+    if well not in (None, "bottom_right"):
+        return jsonify(error="Unknown single-scan area"), 400
+    threading.Thread(target=run_scan, kwargs={"well": well}, daemon=True).start()
     return "OK"
 
 

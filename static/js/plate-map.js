@@ -126,6 +126,8 @@
         var tooltip = document.getElementById("plate-map-tooltip");
         if (!container || !navState || !navState.soft_limits) return;
 
+        var displayTiles = scanRunning && scanProgress && scanProgress.well
+            ? flatTiles.filter(function (tile) { return tile.well === scanProgress.well; }) : flatTiles;
         var travel = navState.soft_limits;
         var lims = Object.assign({}, travel);
         var geom = navState.geometry || { well_radius_steps: 1665 };
@@ -305,7 +307,7 @@
         var tilesG = svgEl("g");
         Object.values(tileLayers).forEach(function (layer) { tilesG.appendChild(layer); });
 
-        flatTiles.forEach(function (tile, idx) {
+        displayTiles.forEach(function (tile, idx) {
             var isCenter = !!centerKeys[tile.x + "," + tile.y];
             var tileClass = "pm-tile";
             var dotClass = "pm-tile-dot";
@@ -360,9 +362,9 @@
 
 
         // Snake path overlay (ONLY during scanning)
-        if (scanRunning && flatTiles.length > 0) {
+        if (scanRunning && displayTiles.length > 0) {
             var plannedPts = [[0, 0]];
-            flatTiles.forEach(function (t) { plannedPts.push([t.x, t.y]); });
+            displayTiles.forEach(function (t) { plannedPts.push([t.x, t.y]); });
             plannedPts.push([0, 0]);
             var plannedStr = plannedPts.map(function (p) {
                 return toSvgX(p[0]).toFixed(1) + "," + toSvgY(p[1]).toFixed(1);
@@ -377,8 +379,8 @@
 
             if (lastTraveledIdx >= 0) {
                 var traveledPts = [[0, 0]];
-                for (var i = 0; i <= lastTraveledIdx && i < flatTiles.length; i++) {
-                    traveledPts.push([flatTiles[i].x, flatTiles[i].y]);
+                for (var i = 0; i <= lastTraveledIdx && i < displayTiles.length; i++) {
+                    traveledPts.push([displayTiles[i].x, displayTiles[i].y]);
                 }
                 if (phase === "returning_to_zero") {
                     traveledPts.push([0, 0]);
@@ -518,7 +520,7 @@
             hoveredTile.classList.add("is-hovered");
 
             var idx = parseInt(target.getAttribute("data-idx"), 10);
-            var tile = flatTiles[idx];
+            var tile = displayTiles[idx];
             if (!tile) return;
 
             frame.setAttribute("x", toSvgX(tile.x - fovWidth / 2));
@@ -529,7 +531,7 @@
             var text = tile.well + (isCenterTile ? " (center)" : "") +
                 " · (" + fmtSigned(tile.x) + ", " + fmtSigned(tile.y) + ")";
             if (scanRunning) {
-                text += " · #" + (idx + 1) + "/" + flatTiles.length;
+                text += " · #" + (idx + 1) + "/" + displayTiles.length;
             }
             var live = navState.current_position;
             tooltip.textContent = "Tile " + text + (live ? " · Camera (" + live.x + ", " + live.y + ")" : "") + " · photo " + fovWidth + " × " + fovHeight + " steps";
@@ -551,7 +553,7 @@
             var target = e.target;
             if (!target || !target.classList || !target.classList.contains("pm-tile")) return;
             var idx = parseInt(target.getAttribute("data-idx"), 10);
-            var tile = flatTiles[idx];
+            var tile = displayTiles[idx];
             if (!tile) return;
 
             gotoTarget = { x: tile.x, y: tile.y };

@@ -24,9 +24,12 @@
 <div id="position-modal-overlay">
     <div id="position-modal">
         <div class="modal-icon">🔬</div>
-        <h3>Start 6-well scan?</h3>
+        <h3>Start a single scan?</h3>
         <p>
-            The stage will scan all 6 wells and return to (0, 0).
+            <label>Scan area <select id="once-well">
+                <option value="">All 6 wells</option>
+                <option value="bottom_right">BR only</option>
+            </select></label><br>The stage will return to Home XY after capture.
         </p>
         <button class="modal-btn-yes" id="modal-yes">✔ Yes, start scan</button>
         <button class="modal-btn-no"  id="modal-no">✘ No, cancel</button>
@@ -162,7 +165,7 @@
             <div id="scan_box" class="needs-control">
                 <section aria-label="Scan controls">
                     <div class="scan-actions-row" role="group" aria-label="Scan actions">
-                        <button class="scannowbutton" id="scannowbtn" type="button">▶ Scan 6 wells once</button>
+                        <button class="scannowbutton" id="scannowbtn" type="button">▶ Scan once</button>
                         <div class="auto-scan-controls">
                             <button id="schedule-start" type="submit" form="scan-schedule-form" disabled>▶ Auto Scan</button>
                             <label>Every <input id="scan-interval" form="scan-schedule-form" required type="number" name="interval" min="1" max="1440" value="60" disabled> min</label>

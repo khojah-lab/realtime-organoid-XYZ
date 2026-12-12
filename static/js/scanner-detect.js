@@ -89,7 +89,7 @@ $("#btn-stop-scan").click(function() {
 // Post-scan (0, 0) landmark verification
 socket.on('scan_verify_prompt', function(info) {
     $("#scan-verify-text").text(
-        "6-well scan complete (" + info.tiles_captured + "/" + info.tiles_total +
+        (info.well === "bottom_right" ? "BR scan complete (" : "6-well scan complete (") + info.tiles_captured + "/" + info.tiles_total +
         " photos). Returned to (0, 0) landmark — is the landmark centered?"
     );
     $("#scan-verify-banner").slideDown(150);
@@ -114,7 +114,7 @@ $("#scannowbtn").click(function() {
 
 $("#modal-yes").click(function() {
     $("#position-modal-overlay").removeClass("active");
-    $.post("/scan_now");
+    $.post("/scan_now", {well: $("#once-well").val()});
 });
 
 $("#modal-no").click(function() {

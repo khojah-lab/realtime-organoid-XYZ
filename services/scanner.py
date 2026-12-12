@@ -125,6 +125,7 @@ def get_scan_status() -> dict:
     progress = snapshot.get("scan_progress")
     if isinstance(progress, dict):
         snapshot["scan_progress"] = {
+            "well": progress.get("well"),
             "phase": progress.get("phase"),
             "current_tile_index": progress.get("current_tile_index"),
             "completed_indices": list(progress.get("completed_indices", ())),
@@ -222,19 +223,19 @@ def _capture_tile_photo(
     return None
 
 
-def run_scan() -> None:
+def run_scan(well=None) -> None:
     cancel = reserve_scan("six_chamber")
     if cancel is None:
         return
-    _run_reserved_scan(cancel)
+    _run_reserved_scan(cancel, well)
 
 
-def _run_reserved_scan(cancel):
+def _run_reserved_scan(cancel, well=None):
     result = "Failed"
     sid = None
     try:
         sid = storage_manager.begin_scan()
-        result = _run_scan(sid, cancel)
+        result = _run_scan(sid, cancel, well=well)
     except StageLimitError as exc:
         result = f"Failed: {exc}"
         scan_status["current_step"] = result
@@ -263,7 +264,7 @@ def _move_scan_stage(nav, x, y, cancel):
     return pos
 
 
-def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None:
+def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) -> str | None:
     """
     Execute the fixed-order 6-well circular scan using the calibrated plate geometry,
     starting and ending at (0, 0), registering every JPEG through
@@ -289,6 +290,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
     initial_pos = {"x": int(nav.pos["x"]), "y": int(nav.pos["y"])}
     start_pos = {"x": 0, "y": 0}
     plan = nav.plan_multi_well_circular_scan(
+        wells=[well] if well else None,
         radius=radius,
         step_x=step_x,
         step_y=step_y,
@@ -312,6 +314,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
     failed_indices: list[int] = []
     scan_status["running"] = True
     scan_status["scan_progress"] = {
+        "well": well,
         "phase": "moving_to_zero" if (int(nav.pos["x"]), int(nav.pos["y"])) != (0, 0) else "scanning",
         "current_tile_index": None,
         "completed_indices": completed_indices,
@@ -319,7 +322,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
         "total_tiles": total_tiles,
     }
     scan_status["current_step"] = (
-        f"Starting 6-well scan ({total_tiles} tiles, order: {' → '.join(well_order_short)})..."
+        f"Starting {well or '6-well'} scan ({total_tiles} tiles, order: {' → '.join(well_order_short)})..."
     )
     emit_socket_event("scan_status", get_scan_status())
 
@@ -458,7 +461,7 @@ def _run_scan(sid: str, cancel, *, timing_dir: Path | None = None) -> str | None
             emit_socket_event(
                 "scan_verify_prompt",
                 {
-                    "well": "all_6_wells",
+                    "well": well or "all_6_wells",
                     "tiles_captured": captured,
                     "tiles_total": total_tiles,
                     "position": pos,
