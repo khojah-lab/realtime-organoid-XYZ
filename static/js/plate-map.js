@@ -139,9 +139,20 @@
         var cam = navState.current_position || { x: 0, y: 0 };
         var isUncertain = !!navState.position_uncertain;
 
-        var displayRadius = geom.well_radius_steps || 1665;
-        var verticalRadius = navState.well_radii.top_middle[3];
-        var yRatio = displayRadius / verticalRadius;
+        // A well spans more X steps than Y steps. Stretch Y by that ratio so
+        // the surveyed wells are drawn as circles.
+        var spanW = 0, spanH = 0;
+        Object.keys(navState.well_radii || {}).forEach(function (name) {
+            var extents = navState.well_radii[name];
+            spanW += extents[0] + extents[1];
+            spanH += extents[2] + extents[3];
+        });
+        var yRatio = spanW > 0 && spanH > 0 ? spanW / spanH : 1;
+        // At a travel limit the photo still reaches half a frame further out.
+        var seen = {
+            min_x: travel.min_x - fovWidth / 2, max_x: travel.max_x + fovWidth / 2,
+            min_y: travel.min_y - fovHeight / 2, max_y: travel.max_y + fovHeight / 2
+        };
         Object.keys(bookmarks).forEach(function (name) {
             var center = bookmarks[name], bounds = navState.well_radii[name];
             lims.min_x = Math.min(lims.min_x, center[0] - bounds[0] - 150);
@@ -273,11 +284,10 @@
             clipped.appendChild(svgEl("path", Object.assign({}, outline, {
                 fill: "#163d82", "pointer-events": "none"
             })));
-            // The upper rim is already visible at the Y limit through the top half of the FOV.
-            var visibleTop = travel.max_y + (name.startsWith("top_") ? fovHeight / 2 : 0);
+            // Light area: the part of the well that photos taken inside the travel range can show.
             clipped.appendChild(svgEl("rect", {
-                x: toSvgX(travel.min_x), y: toSvgY(visibleTop),
-                width: toSvgX(travel.max_x) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - toSvgY(visibleTop),
+                x: toSvgX(seen.min_x), y: toSvgY(seen.max_y),
+                width: toSvgX(seen.max_x) - toSvgX(seen.min_x), height: toSvgY(seen.min_y) - toSvgY(seen.max_y),
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
@@ -327,18 +337,18 @@
                 topRows[tile.well] = tile.y;
             }
         });
-        function tileLayer(id, maxY) {
+        function tileLayer(id) {
             var tileClip = svgEl("clipPath", { id: id });
             tileClip.appendChild(svgEl("rect", {
-                x: toSvgX(travel.min_x), y: toSvgY(maxY),
-                width: (travel.max_x - travel.min_x) * scale,
-                height: (maxY - travel.min_y) * scale * yRatio
+                x: toSvgX(seen.min_x), y: toSvgY(seen.max_y),
+                width: (seen.max_x - seen.min_x) * scale,
+                height: (seen.max_y - seen.min_y) * scale * yRatio
             }));
             defs.appendChild(tileClip);
             return svgEl("g", { "clip-path": "url(#" + id + ")" });
         }
-        var tilesG = tileLayer("pm-travel-tiles", travel.max_y);
-        var upperFrames = tileLayer("pm-upper-frames", travel.max_y + fovHeight / 2);
+        var tilesG = tileLayer("pm-travel-tiles");
+        var upperFrames = tileLayer("pm-upper-frames");
         Object.values(tileLayers).forEach(function (layer) { tilesG.appendChild(layer); });
 
         displayTiles.forEach(function (tile, idx) {

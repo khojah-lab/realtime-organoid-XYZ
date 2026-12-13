@@ -62,7 +62,7 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
 }
 _navigator_instance: "StageNavigator | None" = None
 from services.plate_calibration import (
-    FRAME, LOWER_ELLIPSES, UPPER_ELLIPSES, UPPER_SURVEY_REVISION, WELL_ELLIPSES, SURVEY_FOV,
+    FRAME, EDGE_SURVEY_REVISION, WELL_ELLIPSES, SURVEY_FOV,
     well_axes, well_radii, well_row_step, tile_intersects_well,
 )
 
@@ -100,7 +100,7 @@ class StageNavigator:
         self.state: dict = {
             "coordinate_frame": FRAME,
             "lower_rim_survey": 1,
-            "upper_rim_survey": UPPER_SURVEY_REVISION,
+            "upper_rim_survey": EDGE_SURVEY_REVISION,
             "needs_home_xy": True,
             "updated_at": None,
             "focus_saved": False,
@@ -150,10 +150,9 @@ class StageNavigator:
                 for key in ("current_position", "home_offset", "soft_limits", "bookmarks", "geometry"):
                     if isinstance(loaded.get(key), dict):
                         self.state[key].update(loaded[key])
-                if loaded.get("lower_rim_survey") != 1:
-                    self.bookmarks.update({w: list(model[0]) for w, model in LOWER_ELLIPSES.items()})
-                if loaded.get("upper_rim_survey") != UPPER_SURVEY_REVISION:
-                    self.bookmarks.update({w: list(model[0]) for w, model in UPPER_ELLIPSES.items()})
+                if loaded.get("lower_rim_survey") != 1 or loaded.get("upper_rim_survey") != EDGE_SURVEY_REVISION:
+                    # The plate-wide fit moves every well center.
+                    self.bookmarks.update({w: list(model[0]) for w, model in WELL_ELLIPSES.items()})
                 if self.soft_limits["max_x"] > HOME_TRAVEL_MAX["x"]:
                     self.soft_limits["max_x"] = HOME_TRAVEL_MAX["x"]
                     self.soft_limits["min_x"] = min(self.soft_limits["min_x"], HOME_TRAVEL_MAX["x"])
@@ -178,7 +177,7 @@ class StageNavigator:
                     f"Last recorded position (X={pos['x']}, Y={pos['y']}, Z={pos['z']}) is marked UNCERTAIN. "
                     f"Please visually align a landmark and run 'zero' or 'reset-to <bookmark>'."
                 )
-            elif loaded.get("upper_rim_survey") != UPPER_SURVEY_REVISION:
+            elif loaded.get("upper_rim_survey") != EDGE_SURVEY_REVISION:
                 self.save_state()
         except Exception as e:
             print(f"[NAV WARNING] Failed to read {self.state_path} ({e}); using defaults.")
@@ -190,7 +189,8 @@ class StageNavigator:
             return {
                 "needs_home_xy": self.state["needs_home_xy"],
                 "well_axes": {w: well_axes(w, self.geometry["well_radius_steps"]) for w in WELL_ELLIPSES},
-                "well_left_width_ratio": {w: m.left_width / m.horizontal[0] for w, m in UPPER_ELLIPSES.items()},
+                "well_left_width_ratio": {w: m.left_width / m.horizontal[0]
+                                          for w, m in WELL_ELLIPSES.items() if m.left_width},
                 "well_row_steps": {w: well_row_step(w, self.geometry["well_radius_steps"], self.geometry["step_y"])
                                    for w in WELL_ELLIPSES},
                 "well_radii": {w: well_radii(w, self.geometry["well_radius_steps"]) for w in self.bookmarks},

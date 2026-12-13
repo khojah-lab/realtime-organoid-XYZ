@@ -1,6 +1,8 @@
-"""Home-release XY frame. Unmeasured edges use the opposite visible radius."""
+"""Home-release XY frame. Well outlines come from a plate-wide fit of rim readings."""
 import math
 from typing import NamedTuple
+
+import numpy as np
 
 
 class WellEllipse(NamedTuple):
@@ -144,20 +146,108 @@ def _surveyed_upper_ellipse(readings):
 
 
 UPPER_ELLIPSES = {well: _surveyed_upper_ellipse(points) for well, points in UPPER_FIRST_VISIBLE.items()}
-WELL_ELLIPSES = {**LOWER_ELLIPSES, **UPPER_ELLIPSES}
+# Contours of the scans taken before the plate-wide edge survey (explorer history).
+FIRST_VISIBLE_ELLIPSES = {**LOWER_ELLIPSES, **UPPER_ELLIPSES}
+
+
+# ── Plate-wide edge survey ──────────────────────────────────────────────
+# Camera centers at which a sliver of the rim is visible at that side of the
+# photo, so the rim itself lies half a field of view further out. Only the
+# coordinate across the rim is precise (y for top/bottom, x for left/right);
+# the rim is almost flat at its extreme, so the other coordinate is a rough guide.
+EDGE_SURVEY = {
+    "top_left": {"top": (1435, 6670), "bottom": (1585, 3458), "right": (3168, 5079)},
+    "top_middle": {"top": (5450, 6671), "bottom": (5610, 3431),
+                   "left": (3710, 5071), "right": (7221, 5056)},
+    "top_right": {"top": (9364, 6617), "bottom": (9564, 3385), "left": (7821, 5026)},
+    "bottom_left": {"top": (1516, 2741), "right": (3199, 1111)},
+    "bottom_middle": {"top": (5515, 2742), "left": (3882, 1090), "right": (7208, 1140)},
+    "bottom_right": {"top": (9407, 2720), "left": (7868, 1070)},
+}
+# Readings left out of the fit. The other 16 agree with one rigid plate to
+# 15 steps RMS (worst 32); this one disagrees by about 120. Re-measure it,
+# then empty this set.
+EDGE_SURVEY_SUSPECT = {("top_middle", "left")}
+EDGE_SURVEY_REVISION = 3
+WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
+    "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
+    "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
+}
+
+
+def rim_coordinate(side, reading, fov=SURVEY_FOV):
+    """The surveyed rim position across that side: y for top/bottom, x for left/right."""
+    x, y = reading
+    return {"top": y + fov[1] / 2, "bottom": y - fov[1] / 2,
+            "right": x + fov[0] / 2, "left": x - fov[0] / 2}[side]
+
+
+def fit_plate(survey=EDGE_SURVEY, suspect=EDGE_SURVEY_SUSPECT):
+    """Fit one rigid plate, seen through skewed stage axes, to the rim readings.
+
+    The plate holds six identical wells on a regular grid. The motors do not
+    move exactly horizontally or vertically, so in stage steps
+        center(col, row) = origin + col * col_step + row * row_step
+    where col_step and row_step are free 2-D vectors (their off-axis parts are
+    the motor drift), and every well is the same ellipse with half-width a and
+    half-height b. Each reading constrains one rim extreme:
+        top/bottom:  center_y +/- b,   left/right:  center_x +/- a
+    which is linear in the eight unknowns, so one least-squares solve fits it.
+    """
+    rows, values = [], []
+    for well, readings in survey.items():
+        col, row = WELL_GRID[well]
+        for side, reading in readings.items():
+            if (well, side) in suspect:
+                continue
+            sign = 1 if side in ("top", "right") else -1
+            if side in ("top", "bottom"):
+                rows.append([0, 1, 0, col, 0, row, 0, sign])
+            else:
+                rows.append([1, 0, col, 0, row, 0, sign, 0])
+            values.append(rim_coordinate(side, reading))
+    ox, oy, cx, cy, rx, ry, a, b = np.linalg.lstsq(np.array(rows, float), np.array(values), rcond=None)[0]
+    # A circle seen through these axes leans by the same shear as the grid.
+    shear = (cx * cy + rx * ry) / (math.hypot(cx, rx) * math.hypot(cy, ry))
+    return {"origin": (float(ox), float(oy)), "col_step": (float(cx), float(cy)),
+            "row_step": (float(rx), float(ry)), "half_width": float(a), "half_height": float(b),
+            "shear": float(shear)}
+
+
+PLATE_FIT = fit_plate()
+
+
+def _plate_ellipse(well, fit=PLATE_FIT):
+    col, row = WELL_GRID[well]
+    center = tuple(round(fit["origin"][i] + col * fit["col_step"][i] + row * fit["row_step"][i])
+                   for i in (0, 1))
+    a, b, k = fit["half_width"], fit["half_height"], fit["shear"]
+    # Conjugate half-axes: the vertical one ends on the top rim extreme.
+    return WellEllipse(center, (a * math.sqrt(1 - k * k), 0.0), (k * a, b))
+
+
+WELL_ELLIPSES = {well: _plate_ellipse(well) for well in WELL_GRID}
 FIRST_SURVEY_ELLIPSES = {
     **LOWER_ELLIPSES,
     **{well: _first_upper_ellipse(well, points) for well, points in FIRST_UPPER_SURVEY.items()},
 }
 
 
-def well_row_step(well, radius, step_y, *, upper_survey=UPPER_FIRST_VISIBLE):
-    """On the surveyed grid, land a row at the first-visible upper rim."""
-    if well not in upper_survey or radius != 1665 or step_y != 178:
+def well_row_step(well, radius, step_y, *, upper_survey=None):
+    """On the surveyed grid, land a row where the top rim meets the top of the photo."""
+    if radius != 1665 or step_y != 178:
         return step_y
-    # The center Y is the rounded midpoint of the surveyed top and bottom.
-    points = upper_survey[well]
-    distance = points["top"][1] - round((points["top"][1] + points["bottom"][1]) / 2)
+    if upper_survey is None:
+        # Fitted plate: every well has the same height.
+        if well not in WELL_ELLIPSES:
+            return step_y
+        distance = PLATE_FIT["half_height"] - SURVEY_FOV[1] / 2
+    elif well in upper_survey:
+        # Earlier surveys: the center Y is the rounded midpoint of top and bottom.
+        points = upper_survey[well]
+        distance = points["top"][1] - round((points["top"][1] + points["bottom"][1]) / 2)
+    else:
+        return step_y
     rows = round(distance / step_y)
     return round(distance / rows)
 

@@ -41,8 +41,8 @@ import numpy as np
 from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
 from services.br_alignment import align_atlas, registration_frame
 from services.plate_calibration import (
-    FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE,
-    WELL_ELLIPSES, tile_intersects_well, well_axes, well_radii, well_row_step,
+    FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, FIRST_VISIBLE_ELLIPSES, PREVIOUS_CENTERS,
+    UPPER_FIRST_VISIBLE, WELL_ELLIPSES, tile_intersects_well, well_axes, well_radii, well_row_step,
 )
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
@@ -97,6 +97,7 @@ def build_plate_geometry(
     previous: bool = False,
     lower_survey_only: bool = False,
     first_upper_survey: bool = False,
+    first_visible_survey: bool = False,
     bookmarks: dict[str, list[int]] | None = None,
     soft_limits: dict[str, int] | None = None,
     radius: int | None = None,
@@ -116,10 +117,13 @@ def build_plate_geometry(
 
     old_contours = {well for well in PLATE_LAYOUT_WELLS
                     if previous or (lower_survey_only and well.startswith("top_"))}
-    upper_survey = FIRST_UPPER_SURVEY if first_upper_survey else UPPER_FIRST_VISIBLE
-    models = FIRST_SURVEY_ELLIPSES if first_upper_survey else WELL_ELLIPSES
-    if first_upper_survey:
-        bms = {**bms, **{w: models[w][0] for w in upper_survey}}
+    if first_upper_survey or first_visible_survey or lower_survey_only:
+        # Scans from earlier surveys keep the contours and centers they were taken with.
+        upper_survey = FIRST_UPPER_SURVEY if first_upper_survey else UPPER_FIRST_VISIBLE
+        models = FIRST_SURVEY_ELLIPSES if first_upper_survey else FIRST_VISIBLE_ELLIPSES
+        bms = {**bms, **{w: list(m.center) for w, m in models.items()}}
+    else:
+        upper_survey, models = None, WELL_ELLIPSES
     bms = {**bms, **{well: PREVIOUS_CENTERS[well] for well in old_contours}}
     radii = {w: well_radii(w, r, previous=w in old_contours, models=models) for w in PLATE_LAYOUT_WELLS}
     max_kx = int(max(max(v[:2]) for v in radii.values()) / sx + 0.5)
@@ -500,6 +504,7 @@ class ExplorerIndex:
             remote = self._merge_archive(records) if self.include_archive else {}
             layouts = {
                 "current": build_plate_geometry(),
+                "first_visible_survey": build_plate_geometry(first_visible_survey=True),
                 "first_upper_survey": build_plate_geometry(first_upper_survey=True),
                 "lower_survey": build_plate_geometry(lower_survey_only=True),
                 "previous_home": build_plate_geometry(previous=True),
