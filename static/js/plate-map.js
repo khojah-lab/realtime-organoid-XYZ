@@ -206,7 +206,8 @@
         var spanW = 0, spanH = 0;
         Object.keys(navState.well_radii || {}).forEach(function (name) {
             var extents = navState.well_radii[name];
-            spanW += extents[0] + extents[1];
+            // A left half widened by a rim sighting does not change the scale.
+            spanW += 2 * extents[1];
             spanH += extents[2] + extents[3];
         });
         var yRatio = spanW > 0 && spanH > 0 ? spanW / spanH : 1;
@@ -217,7 +218,7 @@
         };
         Object.keys(bookmarks).forEach(function (name) {
             var center = bookmarks[name], bounds = navState.well_radii[name];
-            lims.min_x = Math.min(lims.min_x, center[0] - bounds[0] - 150);
+            lims.min_x = Math.min(lims.min_x, center[0] - bounds[1] - 150);
             lims.max_x = Math.max(lims.max_x, center[0] + bounds[1] + 150);
             lims.min_y = Math.min(lims.min_y, center[1] - bounds[2] - 150);
             lims.max_y = Math.max(lims.max_y, center[1] + bounds[3] + 350);

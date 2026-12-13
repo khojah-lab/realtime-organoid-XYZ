@@ -161,6 +161,10 @@ class EdgeSurvey(NamedTuple):
     edge_fraction: float
     # (well, side) readings left out of the fit.
     suspect: frozenset = frozenset()
+    # Photos of a well's left rim taken away from its extreme: well ->
+    # (camera center, rim points in the photo as fractions of the frame from
+    # its lower-left corner). They widen the left half of that well only.
+    left_sightings: dict = {}
 
 
 EDGE_SURVEYS = {
@@ -185,7 +189,14 @@ EDGE_SURVEYS = {
         "bottom_left": {"top": (1600, 2756), "right": (3263, 1095)},
         "bottom_middle": {"top": (5593, 2731), "left": (3913, 1095), "right": (7322, 1120)},
         "bottom_right": {"top": (9549, 2707), "left": (7916, 1046)},
-    }, 0.2),
+    }, 0.2, left_sightings={
+        # At the home origin most of the photo is inside the bottom-left well;
+        # the rim only cuts off the lower-left corner. The plate fit alone puts
+        # the origin about 200 steps outside that well (X is the axis that
+        # does not repeat), so its left half is widened to pass through the
+        # origin photo. Its center, top and right rim keep their readings.
+        "bottom_left": ((0, 0), ((0.0, 0.34), (0.40, 0.0))),
+    }),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
@@ -249,6 +260,17 @@ def _plate_ellipse(well, fit):
     return WellEllipse(center, (a * math.sqrt(1 - k * k), 0.0), (k * a, b))
 
 
+def _left_width(ellipse, camera, points, fov=SURVEY_FOV):
+    """Left half-width that puts the rim through the points seen in a photo."""
+    (cx, cy), (vx, vy) = ellipse.center, ellipse.vertical
+    widths = []
+    for fx, fy in points:
+        t = (camera[1] + (fy - 0.5) * fov[1] - cy) / vy
+        s_width = cx + t * vx - (camera[0] + (fx - 0.5) * fov[0])
+        widths.append(s_width / math.sqrt(1 - t * t))
+    return sum(widths) / len(widths)
+
+
 class PlateModel(NamedTuple):
     survey: EdgeSurvey
     fit: dict
@@ -262,7 +284,10 @@ class PlateModel(NamedTuple):
 
 def _plate_model(survey):
     fit = fit_plate(survey)
-    return PlateModel(survey, fit, {well: _plate_ellipse(well, fit) for well in WELL_GRID})
+    ellipses = {well: _plate_ellipse(well, fit) for well in WELL_GRID}
+    for well, (camera, points) in survey.left_sightings.items():
+        ellipses[well] = ellipses[well]._replace(left_width=_left_width(ellipses[well], camera, points))
+    return PlateModel(survey, fit, ellipses)
 
 
 PLATE_MODELS = {revision: _plate_model(survey) for revision, survey in EDGE_SURVEYS.items()}
