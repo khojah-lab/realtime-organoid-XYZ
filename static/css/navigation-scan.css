@@ -870,9 +870,12 @@
     }
     .feed-frame #camera_feed { width: min(100cqw, 100cqh); height: auto; object-fit: contain; }
     .left-panel .controls-row { flex: 1 0 auto; align-content: center; }
-    .col-flat > .plate-map-stage { flex: 1 0 180px; }
-    .plate-map-stage #plate-map-container { position: absolute; inset: 0; }
-    .plate-map-stage .plate-map-svg { height: 100%; }
+    .col-flat > .plate-map-stage {
+        flex: none;
+        width: 900px;
+        max-width: 100%;
+        margin-inline: auto;
+    }
     #scan_box .scan-schedule fieldset { margin: 0; padding: 0; }
     #scan_box .schedule-settings { margin-top: 0; }
 }
