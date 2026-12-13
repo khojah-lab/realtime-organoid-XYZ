@@ -40,7 +40,7 @@ import numpy as np
 
 from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
 from services.br_alignment import align_atlas, registration_frame
-from services.plate_calibration import FRAME, tile_intersects_well, well_radii
+from services.plate_calibration import FRAME, PREVIOUS_CENTERS, tile_intersects_well, well_axes, well_radii
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
 # Visual 2x3 plate layout (top row left->right, bottom row left->right)
@@ -91,6 +91,7 @@ def get_explorer_dirs() -> tuple[Path, Path]:
 def build_plate_geometry(
     *,
     legacy: bool = False,
+    previous: bool = False,
     bookmarks: dict[str, list[int]] | None = None,
     soft_limits: dict[str, int] | None = None,
     radius: int | None = None,
@@ -108,7 +109,9 @@ def build_plate_geometry(
     sx = int(step_x if step_x is not None else nav.geometry["step_x"])
     sy = int(step_y if step_y is not None else nav.geometry["step_y"])
 
-    radii = {well: well_radii(well, r) for well in PLATE_LAYOUT_WELLS}
+    if previous:
+        bms = {**bms, **PREVIOUS_CENTERS}
+    radii = {well: well_radii(well, r, previous=previous) for well in PLATE_LAYOUT_WELLS}
     max_kx = int(max(max(v[:2]) for v in radii.values()) / sx + 0.5)
     max_ky = int(max(max(v[2:]) for v in radii.values()) / sy + 0.5)
     if legacy:
@@ -125,6 +128,7 @@ def build_plate_geometry(
     total_clipped = 0
 
     for well in PLATE_LAYOUT_WELLS:
+        axes = None if previous or legacy else well_axes(well, r)
         cx, cy = int(bms[well][0]), int(bms[well][1])
         cells: list[dict[str, Any]] = []
         captured_count = 0
@@ -136,7 +140,7 @@ def build_plate_geometry(
             for gc in range(grid_cols):
                 dx = (gc - max_kx) * sx
                 x = cx + dx
-                inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], sx, sy)
+                inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], sx, sy, axes)
                 if not inside:
                     continue
                 in_limits = (
@@ -399,7 +403,7 @@ class ExplorerIndex:
                         image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_REDUCED_COLOR_4)
                         if image is None:
                             raise ValueError(f"Unreadable Explorer tile: {path.name}")
-                        if entry["layout"] == "current" and well == "bottom_right":
+                        if entry["layout"] != "legacy" and well == "bottom_right":
                             frame = registration_frame(image, geometry)
                             if frame is not None:
                                 frames[cell["gr"], cell["gc"]] = frame
@@ -479,7 +483,7 @@ class ExplorerIndex:
                 self._archive_checked = float("-inf")
             records = self._scan_image_files()
             remote = self._merge_archive(records) if self.include_archive else {}
-            layouts = {"current": build_plate_geometry(), "legacy": build_plate_geometry(legacy=True)}
+            layouts = {"current": build_plate_geometry(), "previous_home": build_plate_geometry(previous=True), "legacy": build_plate_geometry(legacy=True)}
             layout_revision = hashlib.sha256(json.dumps(layouts, sort_keys=True).encode()).hexdigest()
             revision = self._revision(records) + str(self._archive_failed) + layout_revision
             deferred = {}
@@ -506,7 +510,7 @@ class ExplorerIndex:
                 layout = max(layouts, key=lambda key: len(present & coordinates[key]))
                 geometry = layouts[layout]
                 atlas_w, atlas_h = geometry["atlas_width"], geometry["atlas_height"]
-                scan_revision = hashlib.sha256(("br-align-v1" + layout + layout_revision + self._revision(scan["records"])).encode()).hexdigest()[:32]
+                scan_revision = hashlib.sha256(("br-align-v2" + layout + layout_revision + self._revision(scan["records"])).encode()).hexdigest()[:32]
                 marker = scan_well_dir / "source-revision"
                 changed = force or not marker.exists() or marker.read_text() != scan_revision
                 per_well: dict[str, dict[str, Path]] = {w: {} for w in PLATE_LAYOUT_WELLS}
@@ -552,7 +556,7 @@ class ExplorerIndex:
                                 _draw_missing_cell(canvas, x0, y0, ATLAS_TILE_PX)
                                 continue
 
-                            if layout == "current" and well == "bottom_right":
+                            if layout != "legacy" and well == "bottom_right":
                                 frame = registration_frame(img, geometry)
                                 if frame is not None:
                                     frames[cell["gr"], cell["gc"]] = frame

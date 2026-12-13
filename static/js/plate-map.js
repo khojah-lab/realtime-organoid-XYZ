@@ -250,6 +250,17 @@
                 "a", right, bottom, 0, 0, 1, -right, bottom,
                 "a", left, bottom, 0, 0, 1, -left, -bottom, "Z"
             ].join(" ")};
+            var axes = navState.well_axes && navState.well_axes[name];
+            if (axes) {
+                // Apply the scanner's two measured semiaxes to a unit circle.
+                var u = axes[0], v = axes[1];
+                outline = {
+                    d: "M 1 0 A 1 1 0 0 1 -1 0 A 1 1 0 0 1 1 0 Z",
+                    transform: "matrix(" + [u[0]*scale, -u[1]*scale*yRatio,
+                        v[0]*scale, -v[1]*scale*yRatio, cx, cy].join(" ") + ")",
+                    "vector-effect": "non-scaling-stroke"
+                };
+            }
             var wellClipId = "pm-well-" + name;
             var wellClip = svgEl("clipPath", { id: wellClipId });
             wellClip.appendChild(svgEl("path", outline));

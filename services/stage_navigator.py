@@ -61,7 +61,7 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
     "top_left": ("left", "bottom"),
 }
 _navigator_instance: "StageNavigator | None" = None
-from services.plate_calibration import BR_UPPER_EDGE_OFFSET, FRAME, well_radii, tile_intersects_well
+from services.plate_calibration import FRAME, LOWER_ELLIPSES, well_axes, well_radii, tile_intersects_well
 
 HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
 
@@ -96,6 +96,7 @@ class StageNavigator:
         self._axis_locks = {axis: threading.Lock() for axis in HOME_TRAVEL_MAX}
         self.state: dict = {
             "coordinate_frame": FRAME,
+            "lower_rim_survey": 1,
             "needs_home_xy": True,
             "updated_at": None,
             "focus_saved": False,
@@ -114,9 +115,7 @@ class StageNavigator:
                 "max_y": 6700,
             },
             "bookmarks": {
-                "bottom_left": [850, 1130],
-                "bottom_middle": [4800, 1130],
-                "bottom_right": [9000, 1130],
+                **{well: list(model[0]) for well, model in LOWER_ELLIPSES.items()},
                 "top_left": [850, 5080],
                 "top_middle": [4800, 5080],
                 "top_right": [9000, 5080],
@@ -152,6 +151,8 @@ class StageNavigator:
                 for key in ("current_position", "home_offset", "soft_limits", "bookmarks", "geometry"):
                     if isinstance(loaded.get(key), dict):
                         self.state[key].update(loaded[key])
+                if loaded.get("lower_rim_survey") != 1:
+                    self.bookmarks.update({w: list(model[0]) for w, model in LOWER_ELLIPSES.items()})
                 if self.soft_limits["max_x"] > HOME_TRAVEL_MAX["x"]:
                     self.soft_limits["max_x"] = HOME_TRAVEL_MAX["x"]
                     self.soft_limits["min_x"] = min(self.soft_limits["min_x"], HOME_TRAVEL_MAX["x"])
@@ -185,7 +186,7 @@ class StageNavigator:
         with self._lock:
             return {
                 "needs_home_xy": self.state["needs_home_xy"],
-                "br_upper_edge_offset": BR_UPPER_EDGE_OFFSET,
+                "well_axes": {w: well_axes(w, self.geometry["well_radius_steps"]) for w in LOWER_ELLIPSES},
                 "well_radii": {w: well_radii(w, self.geometry["well_radius_steps"]) for w in self.bookmarks},
                 "updated_at": self.state["updated_at"],
                 "in_motion": self.state["in_motion"],
@@ -614,6 +615,7 @@ class StageNavigator:
         # Symmetric rows from bottom (center_y - max_ky*sy) to top (center_y + max_ky*sy)
         # so (center_x, center_y) is always included as the central tile.
         well = next((w for w, xy in self.bookmarks.items() if tuple(xy) == (center_x, center_y)), "")
+        axes = well_axes(well, r)
         radii = well_radii(well, r)
         radius_y = max(radii[2:])
         max_ky = int(math.floor(radius_y / sy + 0.5))
@@ -628,7 +630,7 @@ class StageNavigator:
                 center_x + k * sx
                 for k in range(-int(radii[0] / sx + 0.5), int(radii[1] / sx + 0.5) + 1)
                 if lims["min_x"] <= center_x + k * sx <= lims["max_x"]
-                and tile_intersects_well(k * sx, dy, radii, sx, sy)
+                and tile_intersects_well(k * sx, dy, radii, sx, sy, axes)
             ]
 
             # Snake / boustrophedon ordering: even rows left->right, odd rows right->left

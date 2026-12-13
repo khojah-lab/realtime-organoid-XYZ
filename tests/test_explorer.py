@@ -57,8 +57,9 @@ class ExplorerTests(unittest.TestCase):
                 x, y = well["center"]
                 _write_tile(images / f"{well['short_id']}_{x}_{y}_20261202_233300.jpg", (55, 100, 175))
             _write_tile(images / "br_9000_2732_20261212_100000.jpg", (60, 150, 200))
+            _write_tile(images / "br_9050_1118_20261212_120000.jpg", (60, 150, 200))
             data = idx.build()
-            self.assertEqual([s["layout"] for s in data["scans"]], ["legacy", "current"])
+            self.assertEqual([s["layout"] for s in data["scans"]], ["legacy", "previous_home", "current"])
             for scan in data["scans"]:
                 geometry = data["geometries"][scan["layout"]]
                 for well, coords in scan["available"].items():

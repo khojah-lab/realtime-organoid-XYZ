@@ -55,11 +55,32 @@ class SixWellAutoscanTests(unittest.TestCase):
             }))
             for _ in range(2):
                 nav = StageNavigator(path)
-                self.assertEqual(nav.bookmarks["bottom_left"], [850, 1130])
+                self.assertEqual(nav.bookmarks["bottom_left"], [1206, 1111])
                 self.assertEqual(nav.soft_limits, dict(min_x=0, max_x=10450, min_y=0, max_y=6700))
                 self.assertEqual(nav.geometry["step_x"], 187)
                 self.assertIsNone(nav.state["saved_height"])
                 self.assertTrue(nav.state["needs_home_xy"])
+
+    def test_surveyed_rims_and_scanner_agree_with_explorer(self):
+        from services import explorer_index
+        from services.plate_calibration import CENTERED_RIMS
+        with tempfile.TemporaryDirectory() as tmp:
+            nav = self._make_nav(Path(tmp))
+            state = nav.get_public_state()
+            for well, points in CENTERED_RIMS.items():
+                cx, cy = state["bookmarks"][well]
+                u, v = state["well_axes"][well]
+                expected = {"left": (cx-u[0], cy-u[1]), "right": (cx+u[0], cy+u[1]),
+                            "top": (cx+v[0], cy+v[1])}
+                for side, point in points.items():
+                    self.assertEqual(expected[side], point)
+            with mock.patch.object(explorer_index, "get_navigator", return_value=nav):
+                geometry = explorer_index.build_plate_geometry()
+            scan = nav.plan_multi_well_circular_scan()
+            for plan in scan["wells"]:
+                cells = geometry["wells"][plan["well"]]["cells"]
+                self.assertEqual({(t["x"], t["y"]) for t in plan["tiles"]},
+                                 {(c["x"], c["y"]) for c in cells if c["status"] == "captured"})
 
     def test_single_br_starts_in_place_and_returns_home_once(self):
         with tempfile.TemporaryDirectory() as d:
@@ -104,19 +125,19 @@ class SixWellAutoscanTests(unittest.TestCase):
                     scanner._run_scan("test", threading.Event(), timing_dir=Path(d))
                 capture.assert_not_called()
 
-    def test_default_plan_produces_exact_1511_tiles_with_expected_per_well_counts(self):
+    def test_default_plan_produces_exact_1591_tiles_with_expected_per_well_counts(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 1511)
+            self.assertEqual(plan["total_tiles"], 1591)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
-                    "bl": 185,
-                    "bm": 254,
-                    "br": 274,
+                    "bl": 249,
+                    "bm": 298,
+                    "br": 246,
                     "tl": 215,
                     "tm": 288,
                     "tr": 295,
@@ -140,7 +161,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 291370)
+            self.assertEqual(total_steps, 307178)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -432,7 +453,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 1511)
+        self.assertEqual(payload["total_tiles"], 1591)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)
