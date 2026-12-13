@@ -101,7 +101,7 @@
                     <fieldset id="focus-actions" aria-label="Focus height" disabled>
                         <button type="button" id="focus-auto" aria-describedby="focus-hint">Autofocus</button>
                         <small id="focus-hint">Keep Z in rough focus, then click Autofocus to find the best focus</small>
-                        <button type="button" id="save-height">Save Height</button>
+                        <button type="button" id="save-height" class="retired-control" hidden>Save Height</button>
                         <button type="button" id="return-height" disabled>Return to Saved Height</button>
                         <small id="saved-height-label"></small>
                         <span id="focus-status" role="status"></span>
@@ -113,9 +113,9 @@
 
             <!-- Flat Step Size Row -->
             <div class="nav-step-row" role="group" aria-label="Motor steps">
-                <label><input id="movement-limits" type="checkbox" disabled> XY movement limits</label>
-                <label class="nav-step-label" for="jog-mode">Jog mode</label>
-                <select id="jog-mode">
+                <label class="retired-control" hidden><input id="movement-limits" type="checkbox" checked disabled> XY movement limits</label>
+                <label class="nav-step-label retired-control" for="jog-mode" hidden>Jog mode</label>
+                <select id="jog-mode" class="retired-control" hidden disabled>
                     <option value="hold" selected>Hold to repeat</option>
                     <option value="single">One move per press</option>
                 </select>
@@ -153,7 +153,7 @@
             </div>
 
             <!-- Direct Coordinate Override (Set Current Position) -->
-            <div class="nav-set-row needs-control">
+            <div class="nav-set-row needs-control retired-control" hidden>
                 <span class="nav-goto-label">Set as XY:</span>
                 <input type="number" id="nav-set-x" class="nav-coord-input" placeholder="X" value="0">
                 <input type="number" id="nav-set-y" class="nav-coord-input" placeholder="Y" value="0">
@@ -257,7 +257,7 @@
                 <div id="manual-capture-grid" class="manual-capture-grid"></div>
             </section>
 
-            <div id="capture-browser" class="capture-browser-flat">
+            <div id="capture-browser" class="capture-browser-flat retired-control" hidden>
                 <div id="cb-layout">
                     <div id="cb-left">
                         <div class="cb-section">

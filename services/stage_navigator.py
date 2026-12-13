@@ -116,7 +116,7 @@ class StageNavigator:
             "position_uncertain": False,
             "current_position": {"x": 0, "y": 0, "z": 0},
             "home_offset": {"x": 0, "y": 0},
-            "movement_limits_enabled": False,
+            "movement_limits_enabled": True,
             "soft_limits": {
                 "min_x": 0,
                 "max_x": HOME_TRAVEL_MAX["x"],
@@ -151,7 +151,7 @@ class StageNavigator:
                 return
             if isinstance(loaded, dict):
                 self.state["needs_home_xy"] = loaded.get("needs_home_xy", True)
-                self.state["movement_limits_enabled"] = loaded.get("movement_limits_enabled") is True
+                self.state["movement_limits_enabled"] = True
                 for key in ("current_position", "home_offset", "soft_limits", "bookmarks", "geometry"):
                     if isinstance(loaded.get(key), dict):
                         self.state[key].update(loaded[key])
@@ -247,6 +247,8 @@ class StageNavigator:
     def set_movement_limits_enabled(self, enabled: bool) -> None:
         if type(enabled) is not bool:
             raise ValueError("movement_limits_enabled must be a boolean")
+        if not enabled:
+            raise ValueError("XY movement limits are always enabled")
         with self._lock:
             self.state["movement_limits_enabled"] = enabled
             self.save_state()

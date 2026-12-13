@@ -886,3 +886,7 @@
 .auto-scan-controls { display:inline-flex; align-items:center; gap:7px; }
 .auto-scan-controls label { margin:0; white-space:nowrap; }
 #scan-interval { width:5em; padding:3px 5px; }
+.retired-control[hidden] {
+    display: none !important;
+}
+
