@@ -1,5 +1,14 @@
 """Home-release XY frame. Unmeasured edges use the opposite visible radius."""
 import math
+from typing import NamedTuple
+
+
+class WellEllipse(NamedTuple):
+    center: tuple[int, int]
+    horizontal: tuple[float, float]
+    vertical: tuple[float, float]
+    # Upper-row sides may have different widths about the measured diameter.
+    left_width: float | None = None
 
 BR_UPPER_EDGE_OFFSET = (-100, 1800)  # (8900, 2930) relative to BR (9000, 1130)
 
@@ -17,12 +26,19 @@ PREVIOUS_CENTERS = {
     "top_left": (850, 5080), "top_middle": (4800, 5080), "top_right": (9000, 5080),
 }
 # Camera centers when the rim first entered the indicated side of the image.
-UPPER_FIRST_VISIBLE = {
+FIRST_UPPER_SURVEY = {
     "top_left": {"top": (1150, 6700), "bottom": (1200, 3478), "right": (2706, 5130)},
     "top_middle": {"top": (5280, 6670), "bottom": (5380, 3432),
                    "left": (3506, 5130), "right": (6846, 5050)},
     "top_right": {"top": (9210, 6632), "bottom": (9380, 3382), "left": (7596, 5050)},
 }
+UPPER_FIRST_VISIBLE = {
+    "top_left": {"top": (1415, 6680), "right": (3021, 5119), "bottom": (1455, 3458)},
+    "top_middle": {"top": (5223, 6671), "bottom": (5396, 3431),
+                   "left": (3563, 5081), "right": (7029, 5051)},
+    "top_right": {"top": (9269, 6616), "bottom": (9479, 3396), "left": (7679, 5041)},
+}
+UPPER_SURVEY_REVISION = 2
 SURVEY_FOV = (220, 210)
 # Only readings with the inner rim at the camera crosshair are contour points.
 CENTERED_RIMS = {
@@ -62,14 +78,14 @@ def _lower_ellipses():
         else:
             lx, ly = points["left"]
             u = (cx - lx, cy - ly)
-        models[name] = ((cx, cy), u, (tx - cx, ty - cy))
+        models[name] = WellEllipse((cx, cy), u, (tx - cx, ty - cy))
     return models
 
 
 LOWER_ELLIPSES = _lower_ellipses()
 
 
-def _upper_ellipse(well, readings):
+def _first_upper_ellipse(well, readings):
     """Fit a sheared ellipse through the observed edges of the camera field."""
     half_x, half_y = (span / 2 for span in SURVEY_FOV)
     xt, yt = readings["top"]
@@ -100,33 +116,66 @@ def _upper_ellipse(well, readings):
     k = (xr*xr - 2*h*xr) / wr
     horizontal = math.sqrt(k + h*h)
     vertical = half_span * horizontal / math.sqrt(k)
-    return ((round(mid_x + h), round(mid_y)), (horizontal, 0), (shear * vertical, vertical))
+    return WellEllipse((round(mid_x + h), round(mid_y)), (horizontal, 0), (shear * vertical, vertical))
 
 
-UPPER_ELLIPSES = {well: _upper_ellipse(well, points) for well, points in UPPER_FIRST_VISIBLE.items()}
+def _surveyed_upper_ellipse(readings):
+    """Join the two side arcs on the measured top-to-bottom diameter."""
+    xt, yt = readings["top"]
+    xb, yb = readings["bottom"]
+    mid_x, mid_y = (xt + xb) / 2, (yt + yb) / 2
+    vx, vy = (xt - xb) / 2, (yt - yb + SURVEY_FOV[1]) / 2
+
+    def side_width(side):
+        x, y = readings[side]
+        rim_x = x + (SURVEY_FOV[0] / 2 if side == "right" else -SURVEY_FOV[0] / 2)
+        t = (y - mid_y) / vy
+        # At this Y the tilted diameter lies at mid_x + vx*t.
+        return abs(rim_x - mid_x - vx*t) / math.sqrt(1 - t*t)
+
+    if "right" in readings:
+        right = side_width("right")
+    else:
+        # TR's unseen X extremum is estimated one FOV beyond travel.
+        extent = 10450 + SURVEY_FOV[0] - mid_x
+        right = math.sqrt(extent*extent - vx*vx)
+    left = side_width("left") if "left" in readings else right
+    return WellEllipse((round(mid_x), round(mid_y)), (right, 0), (vx, vy), left)
+
+
+UPPER_ELLIPSES = {well: _surveyed_upper_ellipse(points) for well, points in UPPER_FIRST_VISIBLE.items()}
 WELL_ELLIPSES = {**LOWER_ELLIPSES, **UPPER_ELLIPSES}
+FIRST_SURVEY_ELLIPSES = {
+    **LOWER_ELLIPSES,
+    **{well: _first_upper_ellipse(well, points) for well, points in FIRST_UPPER_SURVEY.items()},
+}
 
 
-def well_row_step(well, radius, step_y):
+def well_row_step(well, radius, step_y, *, upper_survey=UPPER_FIRST_VISIBLE):
     """On the surveyed grid, land a row at the first-visible upper rim."""
-    if well not in UPPER_ELLIPSES or radius != 1665 or step_y != 178:
+    if well not in upper_survey or radius != 1665 or step_y != 178:
         return step_y
-    distance = UPPER_FIRST_VISIBLE[well]["top"][1] - UPPER_ELLIPSES[well][0][1]
+    # The center Y is the rounded midpoint of the surveyed top and bottom.
+    points = upper_survey[well]
+    distance = points["top"][1] - round((points["top"][1] + points["bottom"][1]) / 2)
     rows = round(distance / step_y)
     return round(distance / rows)
 
 
-def well_axes(well, radius):
-    if well not in WELL_ELLIPSES:
+def well_axes(well, radius, *, models=WELL_ELLIPSES):
+    if well not in models:
         return None
-    return tuple(tuple(x * radius / 1665 for x in axis) for axis in WELL_ELLIPSES[well][1:])
+    model = models[well]
+    return tuple(tuple(x * radius / 1665 for x in axis) for axis in (model.horizontal, model.vertical))
 
 
-def well_radii(well, radius, *, previous=False):
-    if well in WELL_ELLIPSES and not previous:
-        (ux, uy), (vx, vy) = well_axes(well, radius)
+def well_radii(well, radius, *, previous=False, models=WELL_ELLIPSES):
+    if well in models and not previous:
+        (ux, uy), (vx, vy) = well_axes(well, radius, models=models)
         w, h = math.hypot(ux, vx), math.hypot(uy, vy)
-        return w, w, h, h
+        left_width = models[well].left_width
+        left_extent = w if left_width is None else math.hypot(left_width * radius / 1665, vx)
+        return left_extent, w, h, h
     row, _, column = well.partition("_")
     widths = COLUMN_RADII.get(column, (1665, 1665))
     heights = ROW_RADII.get(row, (1600, 1600))
@@ -144,6 +193,21 @@ def inside_well(dx, dy, radii):
 def tile_intersects_well(dx, dy, radii, step_x, step_y, axes=None):
     """Test the grid cell retained in the stitched mosaic, including edge cells."""
     if axes:
+        if radii[0] != radii[1]:
+            # Horizontal extent of the two arcs across the tile's Y interval.
+            # Each side reaches its X extremum either in the strip or at an end.
+            vx, vy = axes[1]
+            low = max(-1.0, (dy - step_y/2) / vy)
+            high = min(1.0, (dy + step_y/2) / vy)
+            if low > high:
+                return False
+
+            def outer_x(extent, sign):
+                t = min(high, max(low, sign * vx / extent))
+                width = math.sqrt(extent*extent - vx*vx)
+                return vx*t + sign*width*math.sqrt(max(0, 1 - t*t))
+
+            return dx + step_x/2 >= outer_x(radii[0], -1) and dx - step_x/2 <= outer_x(radii[1], 1)
         # Minimize the ellipse quadratic over the axis-aligned mosaic cell.
         (ux, uy), (vx, vy) = axes
         a, b, c = vy*vy + uy*uy, -(vy*vx + uy*ux), vx*vx + ux*ux

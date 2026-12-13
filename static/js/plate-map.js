@@ -51,6 +51,8 @@
             g: state.geometry || null,
             b: state.bookmarks || null,
             rows: state.well_row_steps || null,
+            axes: state.well_axes || null,
+            leftWidths: state.well_left_width_ratio || null,
         });
     }
 
@@ -254,10 +256,11 @@
             ].join(" ")};
             var axes = navState.well_axes && navState.well_axes[name];
             if (axes) {
-                // Apply the scanner's two measured semiaxes to a unit circle.
+                // Join both sides on the same top and bottom vertices, then tilt the diameter.
                 var u = axes[0], v = axes[1];
+                var leftRatio = (navState.well_left_width_ratio || {})[name] || 1;
                 outline = {
-                    d: "M 1 0 A 1 1 0 0 1 -1 0 A 1 1 0 0 1 1 0 Z",
+                    d: "M 0 -1 A 1 1 0 0 1 0 1 A " + leftRatio + " 1 0 0 1 0 -1 Z",
                     transform: "matrix(" + [u[0]*scale, -u[1]*scale*yRatio,
                         v[0]*scale, -v[1]*scale*yRatio, cx, cy].join(" ") + ")",
                     "vector-effect": "non-scaling-stroke"
