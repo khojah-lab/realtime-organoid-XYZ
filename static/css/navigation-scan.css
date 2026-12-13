@@ -231,6 +231,39 @@
     stroke-opacity: 1;
 }
 
+/* Part of a rim tile's photo that lies beyond the well: the camera shows the well edge there. */
+.pm-tile.pm-tile-edge {
+    fill-opacity: 1;
+    stroke: #607d8b;
+    stroke-width: 0.5;
+    stroke-opacity: 0.75;
+}
+
+.pm-tile.pm-tile-edge.is-upcoming {
+    stroke-opacity: 0.45;
+}
+
+.pm-tile.pm-tile-edge.is-done {
+    stroke: #2e7d32;
+    stroke-opacity: 0.9;
+}
+
+.pm-tile.pm-tile-edge.is-failed {
+    stroke: #b71c1c;
+    stroke-opacity: 0.95;
+}
+
+.pm-tile.pm-tile-edge.is-active {
+    stroke: #0d47a1;
+    stroke-width: 1.2;
+    stroke-opacity: 1;
+}
+
+.pm-tile.pm-tile-edge.is-hovered {
+    stroke-width: 1.4;
+    stroke-opacity: 1;
+}
+
 .pm-tile-dot {
     fill: #1565c0;
     fill-opacity: 0.65;
@@ -290,27 +323,42 @@
     stroke-dasharray: 2 1.5;
 }
 
+/* The camera marker is the photo's real footprint. A ping grows out of it and fades, so only the footprint stays. */
 @keyframes pm-cam-pulse-anim {
-    0%, 100% { r: 7; opacity: 0.9; }
-    50% { r: 14; opacity: 0.15; }
+    0% { transform: scale(1); opacity: 0.8; }
+    100% { transform: scale(2.4); opacity: 0; }
 }
 
 .pm-cam-pulse {
     fill: none;
     stroke: #d32f2f;
-    stroke-width: 2;
-    animation: pm-cam-pulse-anim 1.5s ease-in-out infinite;
+    stroke-width: 1;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: pm-cam-pulse-anim 1.8s ease-out infinite;
+}
+
+.pm-cam-view {
+    fill: #d32f2f;
+    fill-opacity: 0.22;
+    stroke: #d32f2f;
+    stroke-width: 1.4;
 }
 
 .pm-cam-dot {
     fill: #d32f2f;
     stroke: #ffffff;
-    stroke-width: 1.5;
+    stroke-width: 0.5;
 }
 
-.pm-cam-marker.is-uncertain .pm-cam-pulse {
+.pm-cam-marker.is-uncertain .pm-cam-pulse,
+.pm-cam-marker.is-uncertain .pm-cam-view {
     stroke: #ef6c00;
-    stroke-dasharray: 3 2;
+}
+
+.pm-cam-marker.is-uncertain .pm-cam-view {
+    fill: #ef6c00;
+    stroke-dasharray: 2.5 1.5;
 }
 
 .pm-cam-marker.is-uncertain .pm-cam-dot {
@@ -384,12 +432,22 @@
     border-radius: 2px;
 }
 
-.pm-dot-cam {
-    background: #d32f2f;
+.pm-swatch-cam {
+    background: rgba(211, 47, 47, 0.22);
+    border: 1.5px solid #d32f2f;
+    border-radius: 0;
+    box-sizing: border-box;
 }
 
-.pm-dot-uncertain {
-    background: #ef6c00;
+.pm-swatch-cam.is-uncertain {
+    background: rgba(239, 108, 0, 0.22);
+    border: 1.5px dashed #ef6c00;
+}
+
+.pm-swatch-edge {
+    background: repeating-linear-gradient(45deg, #eef1f3 0 2px, #90a4ae 2px 3px);
+    border: 1px solid #90a4ae;
+    box-sizing: border-box;
 }
 
 .pm-dot-origin {

@@ -150,39 +150,65 @@ UPPER_ELLIPSES = {well: _surveyed_upper_ellipse(points) for well, points in UPPE
 FIRST_VISIBLE_ELLIPSES = {**LOWER_ELLIPSES, **UPPER_ELLIPSES}
 
 
-# ── Plate-wide edge survey ──────────────────────────────────────────────
-# Camera centers at which a sliver of the rim is visible at that side of the
-# photo, so the rim itself lies half a field of view further out. Only the
+# ── Plate-wide edge surveys ─────────────────────────────────────────────
+# Camera centers at which the rim shows at that side of the photo. Only the
 # coordinate across the rim is precise (y for top/bottom, x for left/right);
 # the rim is almost flat at its extreme, so the other coordinate is a rough guide.
-EDGE_SURVEY = {
-    "top_left": {"top": (1435, 6670), "bottom": (1585, 3458), "right": (3168, 5079)},
-    "top_middle": {"top": (5450, 6671), "bottom": (5610, 3431),
-                   "left": (3710, 5071), "right": (7221, 5056)},
-    "top_right": {"top": (9364, 6617), "bottom": (9564, 3385), "left": (7821, 5026)},
-    "bottom_left": {"top": (1516, 2741), "right": (3199, 1111)},
-    "bottom_middle": {"top": (5515, 2742), "left": (3882, 1090), "right": (7208, 1140)},
-    "bottom_right": {"top": (9407, 2720), "left": (7868, 1070)},
+class EdgeSurvey(NamedTuple):
+    readings: dict
+    # Share of the photo that lies beyond the rim at every reading:
+    # 0 for a sliver of rim at the frame edge, 0.2 for one fifth of the photo.
+    edge_fraction: float
+    # (well, side) readings left out of the fit.
+    suspect: frozenset = frozenset()
+
+
+EDGE_SURVEYS = {
+    # A sliver of rim at the frame edge. Top-middle "left" disagreed with the
+    # other 16 readings by about 120 steps and was left out.
+    3: EdgeSurvey({
+        "top_left": {"top": (1435, 6670), "bottom": (1585, 3458), "right": (3168, 5079)},
+        "top_middle": {"top": (5450, 6671), "bottom": (5610, 3431),
+                       "left": (3710, 5071), "right": (7221, 5056)},
+        "top_right": {"top": (9364, 6617), "bottom": (9564, 3385), "left": (7821, 5026)},
+        "bottom_left": {"top": (1516, 2741), "right": (3199, 1111)},
+        "bottom_middle": {"top": (5515, 2742), "left": (3882, 1090), "right": (7208, 1140)},
+        "bottom_right": {"top": (9407, 2720), "left": (7868, 1070)},
+    }, 0.0, frozenset({("top_middle", "left")})),
+    # Re-measured with about one fifth of the photo showing the rim.
+    # All 16 readings agree with one rigid plate to 12 steps RMS (worst 28).
+    4: EdgeSurvey({
+        "top_left": {"top": (1471, 6654), "bottom": (1581, 3412), "right": (3154, 5083)},
+        "top_middle": {"top": (5360, 6650), "bottom": (5550, 3378),
+                       "left": (3727, 5039), "right": (7193, 5048)},
+        "top_right": {"top": (9430, 6595), "left": (7797, 5014)},
+        "bottom_left": {"top": (1600, 2756), "right": (3263, 1095)},
+        "bottom_middle": {"top": (5593, 2731), "left": (3913, 1095), "right": (7322, 1120)},
+        "bottom_right": {"top": (9549, 2707), "left": (7916, 1046)},
+    }, 0.2),
 }
-# Readings left out of the fit. The other 16 agree with one rigid plate to
-# 15 steps RMS (worst 32); this one disagrees by about 120. Re-measure it,
-# then empty this set.
-EDGE_SURVEY_SUSPECT = {("top_middle", "left")}
-EDGE_SURVEY_REVISION = 3
+# The survey in use. To re-measure, add an entry and point this at it; scans
+# taken with an earlier survey keep their own layout in the explorer.
+EDGE_SURVEY_REVISION = 4
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
 }
 
 
-def rim_coordinate(side, reading, fov=SURVEY_FOV):
+def rim_offset(axis, edge_fraction, fov=SURVEY_FOV):
+    """Distance from a reading's camera center out to the rim, along x (0) or y (1)."""
+    return fov[axis] * (0.5 - edge_fraction)
+
+
+def rim_coordinate(side, reading, edge_fraction, fov=SURVEY_FOV):
     """The surveyed rim position across that side: y for top/bottom, x for left/right."""
-    x, y = reading
-    return {"top": y + fov[1] / 2, "bottom": y - fov[1] / 2,
-            "right": x + fov[0] / 2, "left": x - fov[0] / 2}[side]
+    axis = 1 if side in ("top", "bottom") else 0
+    sign = 1 if side in ("top", "right") else -1
+    return reading[axis] + sign * rim_offset(axis, edge_fraction, fov)
 
 
-def fit_plate(survey=EDGE_SURVEY, suspect=EDGE_SURVEY_SUSPECT):
+def fit_plate(survey):
     """Fit one rigid plate, seen through skewed stage axes, to the rim readings.
 
     The plate holds six identical wells on a regular grid. The motors do not
@@ -195,17 +221,17 @@ def fit_plate(survey=EDGE_SURVEY, suspect=EDGE_SURVEY_SUSPECT):
     which is linear in the eight unknowns, so one least-squares solve fits it.
     """
     rows, values = [], []
-    for well, readings in survey.items():
+    for well, readings in survey.readings.items():
         col, row = WELL_GRID[well]
         for side, reading in readings.items():
-            if (well, side) in suspect:
+            if (well, side) in survey.suspect:
                 continue
             sign = 1 if side in ("top", "right") else -1
             if side in ("top", "bottom"):
                 rows.append([0, 1, 0, col, 0, row, 0, sign])
             else:
                 rows.append([1, 0, col, 0, row, 0, sign, 0])
-            values.append(rim_coordinate(side, reading))
+            values.append(rim_coordinate(side, reading, survey.edge_fraction))
     ox, oy, cx, cy, rx, ry, a, b = np.linalg.lstsq(np.array(rows, float), np.array(values), rcond=None)[0]
     # A circle seen through these axes leans by the same shear as the grid.
     shear = (cx * cy + rx * ry) / (math.hypot(cx, rx) * math.hypot(cy, ry))
@@ -214,10 +240,7 @@ def fit_plate(survey=EDGE_SURVEY, suspect=EDGE_SURVEY_SUSPECT):
             "shear": float(shear)}
 
 
-PLATE_FIT = fit_plate()
-
-
-def _plate_ellipse(well, fit=PLATE_FIT):
+def _plate_ellipse(well, fit):
     col, row = WELL_GRID[well]
     center = tuple(round(fit["origin"][i] + col * fit["col_step"][i] + row * fit["row_step"][i])
                    for i in (0, 1))
@@ -226,22 +249,40 @@ def _plate_ellipse(well, fit=PLATE_FIT):
     return WellEllipse(center, (a * math.sqrt(1 - k * k), 0.0), (k * a, b))
 
 
-WELL_ELLIPSES = {well: _plate_ellipse(well) for well in WELL_GRID}
+class PlateModel(NamedTuple):
+    survey: EdgeSurvey
+    fit: dict
+    ellipses: dict
+
+    @property
+    def top_row_distance(self):
+        """Center to the camera Y that shows the top rim as the survey readings do."""
+        return self.fit["half_height"] - rim_offset(1, self.survey.edge_fraction)
+
+
+def _plate_model(survey):
+    fit = fit_plate(survey)
+    return PlateModel(survey, fit, {well: _plate_ellipse(well, fit) for well in WELL_GRID})
+
+
+PLATE_MODELS = {revision: _plate_model(survey) for revision, survey in EDGE_SURVEYS.items()}
+PLATE = PLATE_MODELS[EDGE_SURVEY_REVISION]
+WELL_ELLIPSES = PLATE.ellipses
 FIRST_SURVEY_ELLIPSES = {
     **LOWER_ELLIPSES,
     **{well: _first_upper_ellipse(well, points) for well, points in FIRST_UPPER_SURVEY.items()},
 }
 
 
-def well_row_step(well, radius, step_y, *, upper_survey=None):
-    """On the surveyed grid, land a row where the top rim meets the top of the photo."""
+def well_row_step(well, radius, step_y, *, upper_survey=None, plate=PLATE):
+    """On the surveyed grid, land a row on the survey's view of the top rim."""
     if radius != 1665 or step_y != 178:
         return step_y
     if upper_survey is None:
         # Fitted plate: every well has the same height.
-        if well not in WELL_ELLIPSES:
+        if well not in plate.ellipses:
             return step_y
-        distance = PLATE_FIT["half_height"] - SURVEY_FOV[1] / 2
+        distance = plate.top_row_distance
     elif well in upper_survey:
         # Earlier surveys: the center Y is the rounded midpoint of top and bottom.
         points = upper_survey[well]

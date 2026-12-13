@@ -41,8 +41,8 @@ import numpy as np
 from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
 from services.br_alignment import align_atlas, registration_frame
 from services.plate_calibration import (
-    FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, FIRST_VISIBLE_ELLIPSES, PREVIOUS_CENTERS,
-    UPPER_FIRST_VISIBLE, WELL_ELLIPSES, tile_intersects_well, well_axes, well_radii, well_row_step,
+    EDGE_SURVEY_REVISION, FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, FIRST_VISIBLE_ELLIPSES,
+    PLATE_MODELS, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE, tile_intersects_well, well_axes, well_radii, well_row_step,
 )
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
@@ -98,6 +98,7 @@ def build_plate_geometry(
     lower_survey_only: bool = False,
     first_upper_survey: bool = False,
     first_visible_survey: bool = False,
+    edge_survey: int = EDGE_SURVEY_REVISION,
     bookmarks: dict[str, list[int]] | None = None,
     soft_limits: dict[str, int] | None = None,
     radius: int | None = None,
@@ -123,11 +124,15 @@ def build_plate_geometry(
         models = FIRST_SURVEY_ELLIPSES if first_upper_survey else FIRST_VISIBLE_ELLIPSES
         bms = {**bms, **{w: list(m.center) for w, m in models.items()}}
     else:
-        upper_survey, models = None, WELL_ELLIPSES
+        plate = PLATE_MODELS[edge_survey]
+        upper_survey, models = None, plate.ellipses
+        if edge_survey != EDGE_SURVEY_REVISION:
+            bms = {**bms, **{w: list(m.center) for w, m in models.items()}}
     bms = {**bms, **{well: PREVIOUS_CENTERS[well] for well in old_contours}}
     radii = {w: well_radii(w, r, previous=w in old_contours, models=models) for w in PLATE_LAYOUT_WELLS}
     max_kx = int(max(max(v[:2]) for v in radii.values()) / sx + 0.5)
-    row_steps = {w: sy if w in old_contours else well_row_step(w, r, sy, upper_survey=upper_survey)
+    row_kwargs = {"upper_survey": upper_survey} if upper_survey else {"plate": plate}
+    row_steps = {w: sy if w in old_contours else well_row_step(w, r, sy, **row_kwargs)
                  for w in PLATE_LAYOUT_WELLS}
     max_ky = max(int(max(radii[w][2:]) / row_steps[w] + 0.5) for w in PLATE_LAYOUT_WELLS)
     if legacy:
@@ -504,6 +509,9 @@ class ExplorerIndex:
             remote = self._merge_archive(records) if self.include_archive else {}
             layouts = {
                 "current": build_plate_geometry(),
+                # Scans taken with an earlier edge survey keep that survey's grid.
+                **{f"edge_survey_{revision}": build_plate_geometry(edge_survey=revision)
+                   for revision in sorted(PLATE_MODELS, reverse=True) if revision != EDGE_SURVEY_REVISION},
                 "first_visible_survey": build_plate_geometry(first_visible_survey=True),
                 "first_upper_survey": build_plate_geometry(first_upper_survey=True),
                 "lower_survey": build_plate_geometry(lower_survey_only=True),

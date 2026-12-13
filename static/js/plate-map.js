@@ -89,6 +89,66 @@
             });
     }
 
+    // A well's outline in stage steps: a circle seen through the skewed stage
+    // axes is an ellipse c + u*cos(t) + v*sin(t) with conjugate half-axes u, v.
+    function wellShape(name, center) {
+        var radii = (navState.well_radii || {})[name] || [1665, 1665, 1665, 1665];
+        var axes = navState.well_axes && navState.well_axes[name];
+        var leftRatio = (navState.well_left_width_ratio || {})[name] || 1;
+        var cx = center[0], cy = center[1];
+        // Unit coordinates (s, t): the rim is s*s + t*t = 1.
+        function toUnit(x, y) {
+            var dx = x - cx, dy = y - cy;
+            if (!axes) {
+                return [dx / (dx < 0 ? radii[0] : radii[1]), dy / (dy < 0 ? radii[2] : radii[3])];
+            }
+            var u = axes[0], v = axes[1];
+            var det = u[0] * v[1] - u[1] * v[0];
+            var s = (dx * v[1] - dy * v[0]) / det;
+            return [s < 0 ? s / leftRatio : s, (u[0] * dy - u[1] * dx) / det];
+        }
+        function fromUnit(s, t) {
+            if (!axes) {
+                return [cx + s * (s < 0 ? radii[0] : radii[1]), cy + t * (t < 0 ? radii[2] : radii[3])];
+            }
+            var u = axes[0], v = axes[1];
+            if (s < 0) s *= leftRatio;
+            return [cx + u[0] * s + v[0] * t, cy + u[1] * s + v[1] * t];
+        }
+        function contains(x, y) {
+            var p = toUnit(x, y);
+            return p[0] * p[0] + p[1] * p[1] <= 1;
+        }
+        return {
+            contains: contains,
+            outline: function (count) {
+                var points = [];
+                for (var i = 0; i < count; i++) {
+                    var angle = 2 * Math.PI * i / count;
+                    points.push(fromUnit(Math.cos(angle), Math.sin(angle)));
+                }
+                return points;
+            },
+            // The outline is convex, so a photo is inside it when its corners are.
+            containsFrame: function (x, y, width, height) {
+                return contains(x - width / 2, y - height / 2) && contains(x + width / 2, y - height / 2) &&
+                    contains(x - width / 2, y + height / 2) && contains(x + width / 2, y + height / 2);
+            },
+            // Share of a photo centered at (x, y) that lies beyond the rim.
+            edgeShare: function (x, y, width, height) {
+                var n = 24, outside = 0;
+                for (var i = 0; i < n; i++) {
+                    for (var j = 0; j < n; j++) {
+                        if (!contains(x + ((i + 0.5) / n - 0.5) * width, y + ((j + 0.5) / n - 0.5) * height)) {
+                            outside++;
+                        }
+                    }
+                }
+                return outside / (n * n);
+            }
+        };
+    }
+
     function chooseGridStep(span) {
         if (span <= 2500) return 500;
         if (span <= 12000) return 1000;
@@ -108,20 +168,22 @@
 
         if (scanRunning) {
             legend.innerHTML =
-                '<span class="pm-leg-item"><span class="pm-dot pm-dot-cam"></span>Camera</span>' +
+                '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-cam"></span>Camera view</span>' +
                 '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-done"></span>Scanned</span>' +
                 '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-todo"></span>Upcoming</span>' +
                 '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-fail"></span>Failed</span>';
         } else {
-            var camDotClass = isUncertain ? "pm-dot pm-dot-uncertain" : "pm-dot pm-dot-cam";
+            var camSwatchClass = isUncertain ? "pm-swatch pm-swatch-cam is-uncertain" : "pm-swatch pm-swatch-cam";
             legend.innerHTML =
-                '<span class="pm-leg-item"><span class="' + camDotClass + '"></span>Camera' +
+                '<span class="pm-leg-item"><span class="' + camSwatchClass + '"></span>Camera view' +
                 (isUncertain ? " (Uncertain)" : "") + '</span>' +
                 '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-center"></span>Well center</span>' +
                 '<span class="pm-leg-item"><span class="pm-dot pm-dot-origin"></span>Origin (0,0)</span>' +
                 '<span class="pm-leg-item pm-leg-hint">Hover: camera field · Click: fill XY</span>';
         }
-        legend.innerHTML += '<span class="pm-leg-item"><span class="pm-swatch" style="background:#163d82"></span>Outside scan range</span>';
+        legend.innerHTML +=
+            '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-edge"></span>Well edge in photo</span>' +
+            '<span class="pm-leg-item"><span class="pm-swatch" style="background:#163d82"></span>Outside scan range</span>';
     }
 
     function render() {
@@ -251,39 +313,39 @@
 
         var wellBorders = svgEl("g", {"pointer-events": "none"});
         var tileLayers = {};
-        
+        var edgeLayers = {};
+        var shapes = {};
+        // Photo area beyond a well's rim is hatched: the camera shows the well edge there.
+        var hatch = svgEl("pattern", {
+            id: "pm-edge-hatch", patternUnits: "userSpaceOnUse",
+            width: 2.4, height: 2.4, patternTransform: "rotate(45)"
+        });
+        hatch.appendChild(svgEl("rect", { width: 2.4, height: 2.4, fill: "#eef1f3" }));
+        hatch.appendChild(svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 2.4, stroke: "#90a4ae", "stroke-width": 0.8 }));
+        defs.appendChild(hatch);
+        var edgeG = svgEl("g");
+
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (!Array.isArray(coords) || coords.length < 2) return;
-            var radii = navState.well_radii[name];
-            var left = radii[0] * scale, right = radii[1] * scale;
-            var bottom = radii[2] * scale * yRatio, top = radii[3] * scale * yRatio;
-            var cx = toSvgX(coords[0]), cy = toSvgY(coords[1]);
-            var outline = {d: [
-                "M", cx-left, cy, "a", left, top, 0, 0, 1, left, -top,
-                "a", right, top, 0, 0, 1, right, top,
-                "a", right, bottom, 0, 0, 1, -right, bottom,
-                "a", left, bottom, 0, 0, 1, -left, -bottom, "Z"
-            ].join(" ")};
-            var axes = navState.well_axes && navState.well_axes[name];
-            if (axes) {
-                // Join both sides on the same top and bottom vertices, then tilt the diameter.
-                var u = axes[0], v = axes[1];
-                var leftRatio = (navState.well_left_width_ratio || {})[name] || 1;
-                outline = {
-                    d: "M 0 -1 A 1 1 0 0 1 0 1 A " + leftRatio + " 1 0 0 1 0 -1 Z",
-                    transform: "matrix(" + [u[0]*scale, -u[1]*scale*yRatio,
-                        v[0]*scale, -v[1]*scale*yRatio, cx, cy].join(" ") + ")",
-                    "vector-effect": "non-scaling-stroke"
-                };
-            }
+            var shape = wellShape(name, coords);
+            shapes[name] = shape;
+            var d = shape.outline(144).map(function (p, i) {
+                return (i ? "L" : "M") + toSvgX(p[0]).toFixed(2) + " " + toSvgY(p[1]).toFixed(2);
+            }).join(" ") + " Z";
             var wellClipId = "pm-well-" + name;
             var wellClip = svgEl("clipPath", { id: wellClipId });
-            wellClip.appendChild(svgEl("path", outline));
+            wellClip.appendChild(svgEl("path", { d: d }));
             defs.appendChild(wellClip);
-            clipped.appendChild(svgEl("path", Object.assign({}, outline, {
-                fill: "#163d82", "pointer-events": "none"
-            })));
+            // Everything in the plot except this well.
+            var rimClipId = "pm-rim-" + name;
+            var rimClip = svgEl("clipPath", { id: rimClipId });
+            rimClip.appendChild(svgEl("path", {
+                d: "M" + ox + " " + oy + " h" + drawW + " v" + drawH + " h" + (-drawW) + " Z " + d,
+                "clip-rule": "evenodd"
+            }));
+            defs.appendChild(rimClip);
+            clipped.appendChild(svgEl("path", { d: d, fill: "#163d82", "pointer-events": "none" }));
             // Light area: the part of the well that photos taken inside the travel range can show.
             clipped.appendChild(svgEl("rect", {
                 x: toSvgX(seen.min_x), y: toSvgY(seen.max_y),
@@ -291,10 +353,10 @@
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
-            wellBorders.appendChild(svgEl("path", Object.assign({}, outline, {
-                fill: "none", stroke: "#5796dd", "stroke-width": 1.3
-            })));
+            wellBorders.appendChild(svgEl("path", { d: d, fill: "none", stroke: "#5796dd", "stroke-width": 1.3 }));
             tileLayers[name] = svgEl("g", {"clip-path": "url(#" + wellClipId + ")"});
+            edgeLayers[name] = svgEl("g", {"clip-path": "url(#" + rimClipId + ")"});
+            edgeG.appendChild(edgeLayers[name]);
         });
 
         // Build lookup sets for live scan progress
@@ -329,34 +391,27 @@
             }
         });
 
-        // Interior cells show the stitched pitch. Along the upper rim show the
-        // full camera frame, including the part of the photo beyond the outline.
-        var topRows = {};
-        displayTiles.forEach(function (tile) {
-            if (tile.well.startsWith("top_") && (topRows[tile.well] === undefined || tile.y > topRows[tile.well])) {
-                topRows[tile.well] = tile.y;
-            }
-        });
-        function tileLayer(id) {
-            var tileClip = svgEl("clipPath", { id: id });
-            tileClip.appendChild(svgEl("rect", {
-                x: toSvgX(seen.min_x), y: toSvgY(seen.max_y),
-                width: (seen.max_x - seen.min_x) * scale,
-                height: (seen.max_y - seen.min_y) * scale * yRatio
-            }));
-            defs.appendChild(tileClip);
-            return svgEl("g", { "clip-path": "url(#" + id + ")" });
-        }
-        var tilesG = tileLayer("pm-travel-tiles");
-        var upperFrames = tileLayer("pm-upper-frames");
+        // Inside a well every tile is drawn as its stitched cell. Where a photo
+        // reaches past the rim, the part beyond it is drawn too, hatched, so a
+        // rim tile shows how much of its photo is well and how much is edge.
+        var tileClip = svgEl("clipPath", { id: "pm-travel-tiles" });
+        tileClip.appendChild(svgEl("rect", {
+            x: toSvgX(seen.min_x), y: toSvgY(seen.max_y),
+            width: (seen.max_x - seen.min_x) * scale,
+            height: (seen.max_y - seen.min_y) * scale * yRatio
+        }));
+        defs.appendChild(tileClip);
+        var tilesG = svgEl("g", { "clip-path": "url(#pm-travel-tiles)" });
         Object.values(tileLayers).forEach(function (layer) { tilesG.appendChild(layer); });
+        var dotsG = svgEl("g", { "pointer-events": "none" });
+        var frameW = fovWidth * scale, frameH = fovHeight * scale * yRatio;
 
         displayTiles.forEach(function (tile, idx) {
             var rowStep = navState.well_row_steps && navState.well_row_steps[tile.well];
-            var isUpperFrame = tile.y === topRows[tile.well];
-            var layer = isUpperFrame ? upperFrames : tileLayers[tile.well];
-            var tileW = (isUpperFrame ? fovWidth : (geom.step_x || 187)) * scale;
-            var tileH = (isUpperFrame ? fovHeight : (rowStep || geom.step_y || 178)) * scale * yRatio;
+            var layer = tileLayers[tile.well] || tilesG;
+            var shape = shapes[tile.well];
+            var tileW = (geom.step_x || 187) * scale;
+            var tileH = (rowStep || geom.step_y || 178) * scale * yRatio;
             var isCenter = !!centerKeys[tile.x + "," + tile.y];
             var tileClass = "pm-tile";
             var dotClass = "pm-tile-dot";
@@ -391,16 +446,27 @@
                 class: tileClass,
                 "data-idx": String(idx),
             }));
-            layer.appendChild(svgEl("circle", {
+            if (shape && !shape.containsFrame(tile.x, tile.y, fovWidth, fovHeight)) {
+                edgeLayers[tile.well].appendChild(svgEl("rect", {
+                    x: tx - frameW / 2,
+                    y: ty - frameH / 2,
+                    width: frameW,
+                    height: frameH,
+                    class: tileClass + " pm-tile-edge",
+                    style: "fill:url(#pm-edge-hatch)",
+                    "data-idx": String(idx),
+                }));
+            }
+            dotsG.appendChild(svgEl("circle", {
                 cx: tx,
                 cy: ty,
                 r: (!scanRunning && isCenter) ? "1.8" : "1.4",
-                "pointer-events": "none",
                 class: dotClass,
             }));
         });
+        clipped.appendChild(edgeG);
         clipped.appendChild(tilesG);
-        clipped.appendChild(upperFrames);
+        clipped.appendChild(dotsG);
 
 
         // Snake path overlay (ONLY during scanning)
@@ -499,10 +565,14 @@
             "pointer-events": "none",
             class: isUncertain ? "pm-cam-marker is-uncertain" : "pm-cam-marker",
         });
-        var pulseEl = svgEl("circle", { cx: cx, cy: cy, r: "9", class: "pm-cam-pulse" });
-        var dotEl = svgEl("circle", { cx: cx, cy: cy, r: "4.5", class: "pm-cam-dot" });
+        // The marker is the photo's real footprint, with a small dot at its center.
+        var camFrame = { x: cx - frameW / 2, y: cy - frameH / 2, width: frameW, height: frameH };
+        var pulseEl = svgEl("rect", Object.assign({ class: "pm-cam-pulse" }, camFrame));
+        var viewEl = svgEl("rect", Object.assign({ class: "pm-cam-view" }, camFrame));
+        var dotEl = svgEl("circle", { cx: cx, cy: cy, r: "1.3", class: "pm-cam-dot" });
         var warnEl = null;
         camG.appendChild(pulseEl);
+        camG.appendChild(viewEl);
         camG.appendChild(dotEl);
         if (isUncertain) {
             var warnAnchor = cx > ox + drawW - 80 ? "end" : "start";
@@ -526,7 +596,10 @@
             drawW: drawW,
             toSvgX: toSvgX,
             toSvgY: toSvgY,
+            frameW: frameW,
+            frameH: frameH,
             pulseEl: pulseEl,
+            viewEl: viewEl,
             dotEl: dotEl,
             warnEl: warnEl,
         };
@@ -576,7 +649,11 @@
                 text += " · #" + (idx + 1) + "/" + displayTiles.length;
             }
             var live = navState.current_position;
-            tooltip.textContent = "Tile " + text + (live ? " · Camera (" + live.x + ", " + live.y + ")" : "") + " · photo " + fovWidth + " × " + fovHeight + " steps";
+            var tileShape = shapes[tile.well];
+            var edge = tileShape ? Math.round(100 * tileShape.edgeShare(tile.x, tile.y, fovWidth, fovHeight)) : 0;
+            tooltip.textContent = "Tile " + text + (live ? " · Camera (" + live.x + ", " + live.y + ")" : "") +
+                " · photo " + fovWidth + " × " + fovHeight + " steps" +
+                (edge > 0 ? " · well edge ≈ " + edge + "% of photo" : "");
             tooltip.hidden = false;
 
             var wrapRect = container.getBoundingClientRect();
@@ -622,8 +699,10 @@
         var cx = liveSvgRefs.toSvgX(camX);
         var cy = liveSvgRefs.toSvgY(camY);
 
-        liveSvgRefs.pulseEl.setAttribute("cx", cx);
-        liveSvgRefs.pulseEl.setAttribute("cy", cy);
+        [liveSvgRefs.pulseEl, liveSvgRefs.viewEl].forEach(function (el) {
+            el.setAttribute("x", cx - liveSvgRefs.frameW / 2);
+            el.setAttribute("y", cy - liveSvgRefs.frameH / 2);
+        });
         liveSvgRefs.dotEl.setAttribute("cx", cx);
         liveSvgRefs.dotEl.setAttribute("cy", cy);
         if (liveSvgRefs.warnEl) {

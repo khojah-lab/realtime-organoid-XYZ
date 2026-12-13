@@ -56,7 +56,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             }))
             for _ in range(2):
                 nav = StageNavigator(path)
-                self.assertEqual(nav.bookmarks["bottom_left"], [1530, 1145])
+                self.assertEqual(nav.bookmarks["bottom_left"], [1561, 1133])
                 self.assertEqual(nav.soft_limits, dict(min_x=0, max_x=10450, min_y=0, max_y=6700))
                 self.assertEqual(nav.geometry["step_x"], 187)
                 self.assertIsNone(nav.state["saved_height"])
@@ -118,34 +118,44 @@ class SixWellAutoscanTests(unittest.TestCase):
                 capture.assert_not_called()
 
     def test_plate_fit_matches_the_edge_survey(self):
-        from services.plate_calibration import (
-            EDGE_SURVEY, EDGE_SURVEY_SUSPECT, PLATE_FIT, rim_coordinate)
+        from services.plate_calibration import PLATE, rim_coordinate
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
             state = nav.get_public_state()
             self.assertEqual(state["well_left_width_ratio"], {})
+            self.assertEqual(PLATE.survey.suspect, frozenset())
             errors = []
-            for well, readings in EDGE_SURVEY.items():
+            for well, readings in PLATE.survey.readings.items():
                 cx, cy = nav.bookmarks[well]
                 left, right, bottom, top = state["well_radii"][well]
                 rim = {"top": cy + top, "bottom": cy - bottom, "right": cx + right, "left": cx - left}
                 for side, reading in readings.items():
-                    error = rim[side] - rim_coordinate(side, reading)
-                    if (well, side) in EDGE_SURVEY_SUSPECT:
-                        self.assertGreater(abs(error), 100)
-                        continue
+                    error = rim[side] - rim_coordinate(side, reading, PLATE.survey.edge_fraction)
                     with self.subTest(well=well, side=side):
-                        self.assertLess(abs(error), 35)
+                        self.assertLess(abs(error), 30)
                     errors.append(error)
-                # A row of tiles shows the top rim at the top of the photo.
+                # A row of tiles sees the top rim the way the survey reading did.
                 tiles = nav.plan_multi_well_circular_scan(wells=[well])["wells"][0]["tiles"]
                 x, y = readings["top"]
-                self.assertTrue(any(abs(t["x"] - x) <= 110 and abs(t["y"] - y) <= 25 for t in tiles))
+                self.assertTrue(any(abs(t["x"] - x) <= 110 and abs(t["y"] - y) <= 15 for t in tiles))
                 self.assertTrue(all(0 <= t["x"] <= 10450 and 0 <= t["y"] <= 6700 for t in tiles))
-            self.assertLess(math.sqrt(sum(e * e for e in errors) / len(errors)), 16)
+            self.assertEqual(len(errors), 16)
+            self.assertLess(math.sqrt(sum(e * e for e in errors) / len(errors)), 13)
+            # One fifth of the photo is rim, so the rim lies 0.3 of a frame beyond each reading.
+            self.assertEqual(rim_coordinate("top", (0, 0), 0.2), 63)
+            self.assertEqual(rim_coordinate("left", (0, 0), 0.2), -66)
             # Motor drift: Y falls along a row, X falls going up a column.
-            self.assertAlmostEqual(PLATE_FIT["col_step"][1], -24.5, places=1)
-            self.assertAlmostEqual(PLATE_FIT["row_step"][0], -28.9, places=1)
+            self.assertAlmostEqual(PLATE.fit["col_step"][1], -27.8, places=1)
+            self.assertAlmostEqual(PLATE.fit["row_step"][0], -135.8, places=1)
+
+    def test_earlier_edge_survey_keeps_its_fit(self):
+        from services.plate_calibration import PLATE_MODELS
+        earlier = PLATE_MODELS[3]
+        self.assertEqual(earlier.survey.suspect, {("top_middle", "left")})
+        self.assertEqual({w: e.center for w, e in earlier.ellipses.items()}, {
+            "bottom_left": (1530, 1145), "bottom_middle": (5539, 1120), "bottom_right": (9549, 1096),
+            "top_left": (1501, 5063), "top_middle": (5510, 5039), "top_right": (9520, 5014)})
+        self.assertAlmostEqual(earlier.top_row_distance, 1614.0, places=1)
 
     def test_new_edge_survey_migrates_all_well_centers(self):
         from services.plate_calibration import EDGE_SURVEY_REVISION
@@ -154,17 +164,17 @@ class SixWellAutoscanTests(unittest.TestCase):
             nav = self._make_nav(Path(d))
             nav.save_state()
             data = json.loads(path.read_text())
-            data["upper_rim_survey"] = 2
-            data["bookmarks"].update(top_left=[1435, 5069], top_middle=[5310, 5051],
-                                     top_right=[9374, 5006], bottom_right=[9010, 1140])
+            data["upper_rim_survey"] = 3
+            data["bookmarks"].update(top_left=[1501, 5063], top_middle=[5510, 5039],
+                                     top_right=[9520, 5014], bottom_right=[9549, 1096])
             data.update(saved_height=321, current_position={"x": 211, "y": 89, "z": 321})
             path.write_text(json.dumps(data))
             upgraded = StageNavigator(path)
             self.assertEqual(json.loads(path.read_text())["upper_rim_survey"], EDGE_SURVEY_REVISION)
-            self.assertEqual(upgraded.bookmarks["top_left"], [1501, 5063])
-            self.assertEqual(upgraded.bookmarks["top_middle"], [5510, 5039])
-            self.assertEqual(upgraded.bookmarks["top_right"], [9520, 5014])
-            self.assertEqual(upgraded.bookmarks["bottom_right"], [9549, 1096])
+            self.assertEqual(upgraded.bookmarks["top_left"], [1425, 5035])
+            self.assertEqual(upgraded.bookmarks["top_middle"], [5468, 5007])
+            self.assertEqual(upgraded.bookmarks["top_right"], [9511, 4979])
+            self.assertEqual(upgraded.bookmarks["bottom_right"], [9646, 1078])
             self.assertEqual(upgraded.state["saved_height"], 321)
             self.assertFalse(upgraded.state["needs_home_xy"])
             self.assertEqual(upgraded.pos, data["current_position"])
@@ -176,17 +186,17 @@ class SixWellAutoscanTests(unittest.TestCase):
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 1676)
+            self.assertEqual(plan["total_tiles"], 1620)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
-                    "bl": 276,
-                    "bm": 289,
-                    "br": 219,
-                    "tl": 314,
-                    "tm": 327,
-                    "tr": 251,
+                    "bl": 268,
+                    "bm": 281,
+                    "br": 201,
+                    "tl": 292,
+                    "tm": 317,
+                    "tr": 261,
                 },
             )
 
@@ -207,7 +217,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 323206)
+            self.assertEqual(total_steps, 313738)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -499,7 +509,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 1676)
+        self.assertEqual(payload["total_tiles"], 1620)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)
