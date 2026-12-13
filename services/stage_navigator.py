@@ -67,6 +67,11 @@ from services.plate_calibration import (
 )
 
 HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
+# X/Y 0 is where the limit switch releases, and the motors drift by tens of
+# steps, so tiles closer than this to the lower limits are left out (shown as
+# clipped in Explorer). A BM tile at Y=19 pressed the Y- switch on 2026-12-12
+# and stopped a 6-well scan after BL; BL's Y=47 row scanned fine.
+LIMIT_SWITCH_MARGIN = 40
 
 _navigator_lock = threading.Lock()
 
@@ -630,13 +635,13 @@ class StageNavigator:
 
         for row_idx, dy in enumerate(y_offsets):
             y = center_y + dy
-            if not (lims["min_y"] <= y <= lims["max_y"]):
+            if not (lims["min_y"] + LIMIT_SWITCH_MARGIN <= y <= lims["max_y"]):
                 continue
 
             x_coords = [
                 center_x + k * sx
                 for k in range(-int(radii[0] / sx + 0.5), int(radii[1] / sx + 0.5) + 1)
-                if lims["min_x"] <= center_x + k * sx <= lims["max_x"]
+                if lims["min_x"] + LIMIT_SWITCH_MARGIN <= center_x + k * sx <= lims["max_x"]
                 and tile_intersects_well(k * sx, dy, radii, sx, sy, axes)
             ]
 

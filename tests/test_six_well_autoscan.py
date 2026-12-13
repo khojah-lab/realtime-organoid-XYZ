@@ -105,6 +105,40 @@ class SixWellAutoscanTests(unittest.TestCase):
                 self.assertEqual(move.call_count, 1)
                 capture.assert_not_called()
 
+    def test_limit_switch_on_one_tile_skips_it_and_scan_continues(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.set_geometry(600, 600, 600, move_settle_sec=0)
+            plan = nav.plan_multi_well_circular_scan()
+            blocked = (plan["wells"][1]["tiles"][0]["x"], plan["wells"][1]["tiles"][0]["y"])
+            real_move = nav.move_to
+
+            def move(x, y, *args, **kwargs):
+                if (x, y) == blocked:
+                    raise scanner.StageLimitError("Y- limit active (GPIO27)")
+                return real_move(x, y, *args, **kwargs)
+
+            with (mock.patch.object(scanner, "get_navigator", return_value=nav),
+                  mock.patch.object(nav, "move_to", side_effect=move),
+                  mock.patch.object(scanner, "_capture_tile_photo", return_value="sim.jpg") as capture,
+                  mock.patch.object(scanner, "set_led"), mock.patch.object(scanner, "emit_socket_event")):
+                result = scanner._run_scan("sim", threading.Event(), timing_dir=Path(d))
+            report = json.loads(next(Path(d).glob("scan_timing_*.json")).read_text())
+            self.assertEqual(report["status"], "completed")
+            self.assertEqual(len(report["per_well"]), 6)
+            self.assertEqual(report["tiles_skipped_at_limit"], 1)
+            self.assertEqual(capture.call_count, plan["total_tiles"] - 1)
+            self.assertTrue(result.startswith(f"{plan['total_tiles'] - 1}/"))
+
+    def test_scan_tiles_keep_clear_of_the_limit_switches(self):
+        from services.stage_navigator import LIMIT_SWITCH_MARGIN
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            plan = nav.plan_multi_well_circular_scan()
+            tiles = [t for w in plan["wells"] for t in w["tiles"]]
+            self.assertGreaterEqual(min(t["x"] for t in tiles), LIMIT_SWITCH_MARGIN)
+            self.assertGreaterEqual(min(t["y"] for t in tiles), LIMIT_SWITCH_MARGIN)
+
     def test_unreached_tile_stops_before_capture(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
@@ -186,13 +220,13 @@ class SixWellAutoscanTests(unittest.TestCase):
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 1620)
+            self.assertEqual(plan["total_tiles"], 1604)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
                     "bl": 268,
-                    "bm": 281,
+                    "bm": 265,
                     "br": 201,
                     "tl": 292,
                     "tm": 317,
@@ -509,7 +543,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 1620)
+        self.assertEqual(payload["total_tiles"], 1604)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)

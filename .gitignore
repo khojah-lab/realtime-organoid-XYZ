@@ -96,3 +96,7 @@ drive_upload_state.sqlite3*
 storage_state.sqlite3*
 aws_spool/
 drive_spool_v2/
+
+# Image-alignment trial data and output
+dev/align_samples/
+dev/align_out/

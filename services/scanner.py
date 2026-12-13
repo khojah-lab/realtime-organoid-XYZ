@@ -255,10 +255,19 @@ def _run_reserved_scan(cancel, well=None):
             finish_scan_status(cancel, "6-well scan stopped.", result)
 
 
+# A pressed limit switch skips that tile; this many in a row means the stage
+# is lost, so the scan stops.
+MAX_CONSECUTIVE_LIMIT_SKIPS = 3
+
+
+class UnreachedTargetError(StageLimitError):
+    """The stage stopped short of a scan target without a limit switch."""
+
+
 def _move_scan_stage(nav, x, y, cancel):
     pos = nav.move_to(x, y, cancel=cancel)
     if not cancel.is_set() and (pos["x"], pos["y"]) != (x, y):
-        raise StageLimitError(
+        raise UnreachedTargetError(
             f"Scan target ({x}, {y}) could not be reached. Stage stopped at "
             f"({pos['x']}, {pos['y']})."
         )
@@ -344,6 +353,8 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
     return_to_zero_sec = 0.0
     per_well_summary: list[dict] = []
     status_label = "completed"
+    limit_skips = 0
+    consecutive_limit_skips = 0
 
     with Timer("FULL_SCAN"):
         try:
@@ -398,7 +409,25 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
                     emit_socket_event("scan_status", get_scan_status())
 
                     t0 = time.perf_counter()
-                    pos = _move_scan_stage(nav, tx, ty, cancel)
+                    try:
+                        pos = _move_scan_stage(nav, tx, ty, cancel)
+                    except UnreachedTargetError:
+                        raise
+                    except StageLimitError as exc:
+                        consecutive_limit_skips += 1
+                        if consecutive_limit_skips >= MAX_CONSECUTIVE_LIMIT_SKIPS:
+                            raise
+                        limit_skips += 1
+                        log_event(
+                            f"SCAN_TILE_SKIP       {short_id} ({tx:+d}, {ty:+d}) at "
+                            f"(X={nav.pos['x']:+d}, Y={nav.pos['y']:+d}): {exc}"
+                        )
+                        well_failed += 1
+                        failed += 1
+                        failed_indices.append(tiles_done)
+                        tiles_done += 1
+                        continue
+                    consecutive_limit_skips = 0
                     t_move = time.perf_counter() - t0
                     well_move_sec += t_move
                     total_move_sec += t_move
@@ -449,7 +478,14 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
             scan_status["current_step"] = "Returning to (0, 0) landmark..."
             emit_socket_event("scan_status", get_scan_status())
             t_ret = time.perf_counter()
-            pos = _move_scan_stage(nav, 0, 0, cancel)
+            try:
+                pos = _move_scan_stage(nav, 0, 0, cancel)
+            except UnreachedTargetError:
+                raise
+            except StageLimitError as exc:
+                # The switch sits at 0, so a drifted stage can press it on the way home.
+                pos = dict(nav.pos)
+                log_event(f"SCAN_RETURN_LIMIT    Stopped at (X={pos['x']:+d}, Y={pos['y']:+d}): {exc}")
             return_to_zero_sec = time.perf_counter() - t_ret
             if cancel.is_set():
                 status_label = "stopped"
@@ -501,6 +537,7 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
                 "tiles_planned": total_tiles,
                 "tiles_captured": captured,
                 "tiles_failed": failed,
+                "tiles_skipped_at_limit": limit_skips,
                 "total_elapsed_sec": round(total_elapsed, 2),
                 "initial_move_to_zero_sec": round(initial_move_to_zero_sec, 2),
                 "total_move_sec": round(total_move_sec, 2),

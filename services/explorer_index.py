@@ -44,7 +44,7 @@ from services.plate_calibration import (
     EDGE_SURVEY_REVISION, FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, FIRST_VISIBLE_ELLIPSES,
     PLATE_MODELS, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE, tile_intersects_well, well_axes, well_radii, well_row_step,
 )
-from services.stage_navigator import WELL_SHORT_IDS, get_navigator
+from services.stage_navigator import LIMIT_SWITCH_MARGIN, WELL_SHORT_IDS, get_navigator
 
 # Visual 2x3 plate layout (top row left->right, bottom row left->right)
 PLATE_LAYOUT_WELLS: tuple[str, ...] = (
@@ -142,6 +142,11 @@ def build_plate_geometry(
         r, sx, sy = 1700, 300, 300
         row_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sy)
         max_kx = max_ky = r // sx
+    # Only the current layout leaves out tiles near the limit switches; older
+    # scans were taken without that margin.
+    current_layout = not (legacy or previous or lower_survey_only or first_upper_survey
+                          or first_visible_survey or edge_survey != EDGE_SURVEY_REVISION)
+    margin = LIMIT_SWITCH_MARGIN if current_layout else 0
     grid_cols = 2 * max_kx + 1
     grid_rows = 2 * max_ky + 1
 
@@ -167,8 +172,8 @@ def build_plate_geometry(
                 if not inside:
                     continue
                 in_limits = (
-                    lims["min_x"] <= x <= lims["max_x"]
-                    and lims["min_y"] <= y <= lims["max_y"]
+                    lims["min_x"] + margin <= x <= lims["max_x"]
+                    and lims["min_y"] + margin <= y <= lims["max_y"]
                 )
                 status = "captured" if in_limits else "clipped"
                 if in_limits:
