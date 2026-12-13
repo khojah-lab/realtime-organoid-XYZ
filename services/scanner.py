@@ -27,7 +27,7 @@ from config import (
 )
 from hardware.camera import capture_fresh_bgr_frame
 from hardware.gpio_control import set_led
-from services.stage_navigator import get_navigator
+from services.stage_navigator import HOME_TRAVEL_MAX, LIMIT_SWITCH_MARGIN, get_navigator
 from services import storage_manager
 from services.telemetry import Timer, emit_socket_event, log_event
 
@@ -231,12 +231,14 @@ def run_scan(well=None) -> None:
     _run_reserved_scan(cancel, well)
 
 
-def _run_reserved_scan(cancel, well=None):
+def _run_reserved_scan(cancel, well=None, *, home_first=True):
+    """Scan once and every Auto Scan run home X/Y first, so the plan starts
+    from a fresh origin instead of drift left over from earlier moves."""
     result = "Failed"
     sid = None
     try:
         sid = storage_manager.begin_scan()
-        result = _run_scan(sid, cancel, well=well)
+        result = _run_scan(sid, cancel, well=well, home_first=home_first)
     except StageLimitError as exc:
         result = f"Failed: {exc}"
         scan_status["current_step"] = result
@@ -274,7 +276,33 @@ def _move_scan_stage(nav, x, y, cancel):
     return pos
 
 
-def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) -> str | None:
+def _home_before_scan(nav, cancel):
+    from scripts.home_axis import home_xy
+
+    scan_status["current_step"] = "Running Home XY before scan..."
+    emit_socket_event("scan_status", get_scan_status())
+    log_event("SCAN_HOME_XY         Homing X and Y before scan")
+    home_xy(nav, cancel)
+
+
+def _check_plan_inside_travel(nav, planned_wells):
+    """Refuse a plan before any move if a tile could reach a limit switch or
+    leave the travel range: X/Y min is the Home XY origin plus a margin, max
+    is the scan limit (never beyond the measured travel)."""
+    lims = nav.soft_limits
+    lo = {a: max(0, lims[f"min_{a}"]) + LIMIT_SWITCH_MARGIN for a in ("x", "y")}
+    hi = {a: min(HOME_TRAVEL_MAX[a], lims[f"max_{a}"]) for a in ("x", "y")}
+    for well_plan in planned_wells:
+        for tile in well_plan["tiles"]:
+            if not all(lo[a] <= tile[a] <= hi[a] for a in ("x", "y")):
+                raise ValueError(
+                    f"Tile ({tile['x']}, {tile['y']}) in {well_plan['short_id']} is outside "
+                    f"X {lo['x']}–{hi['x']}, Y {lo['y']}–{hi['y']}. Scan not started."
+                )
+
+
+def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None,
+              home_first: bool = False) -> str | None:
     """
     Execute the fixed-order 6-well circular scan using the calibrated plate geometry,
     starting and ending at (0, 0), registering every JPEG through
@@ -282,6 +310,8 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
     and writing a timing summary JSON under `timing_data/`.
     """
     nav = get_navigator()
+    if home_first:
+        _home_before_scan(nav, cancel)
     if nav.state.get("needs_home_xy"):
         raise ValueError("Run Home XY for the new plate coordinate frame before scanning.")
     if nav.state.get("position_uncertain"):
@@ -310,6 +340,7 @@ def _run_scan(sid: str, cancel, *, well=None, timing_dir: Path | None = None) ->
     total_tiles = int(plan["total_tiles"])
     if not planned_wells or total_tiles == 0:
         raise ValueError("No tiles fit within circle and soft limits across any well.")
+    _check_plan_inside_travel(nav, planned_wells)
 
     report_dir = Path(timing_dir) if timing_dir is not None else TIMING_DATA_DIR
     report_dir.mkdir(parents=True, exist_ok=True)

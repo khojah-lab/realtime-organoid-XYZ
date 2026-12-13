@@ -139,6 +139,51 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertGreaterEqual(min(t["x"] for t in tiles), LIMIT_SWITCH_MARGIN)
             self.assertGreaterEqual(min(t["y"] for t in tiles), LIMIT_SWITCH_MARGIN)
 
+    def test_scan_once_runs_home_xy_before_any_scan_move(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.state.update(needs_home_xy=True, position_uncertain=True)
+            nav.pos.update(x=5000, y=3000)
+            nav.set_geometry(600, 600, 600, move_settle_sec=0)
+            events = []
+
+            def fake_home(n, cancel):
+                events.append("home")
+                n.pos.update(x=0, y=0)
+                n.state.update(needs_home_xy=False, position_uncertain=False)
+
+            def move(x, y, *args, **kwargs):
+                events.append((x, y))
+                return real_move(x, y, *args, **kwargs)
+
+            real_move = nav.move_to
+            import scripts.home_axis as home_axis
+            with (mock.patch.object(scanner, "get_navigator", return_value=nav),
+                  mock.patch.object(home_axis, "home_xy", side_effect=fake_home),
+                  mock.patch.object(nav, "move_to", side_effect=move),
+                  mock.patch.object(scanner, "_capture_tile_photo", return_value="sim.jpg"),
+                  mock.patch.object(scanner.storage_manager, "begin_scan", return_value="sim"),
+                  mock.patch.object(scanner.storage_manager, "finish_scan"),
+                  mock.patch.object(scanner, "finish_scan_status"),
+                  mock.patch.object(scanner, "TIMING_DATA_DIR", Path(d)),
+                  mock.patch.object(scanner, "set_led"), mock.patch.object(scanner, "emit_socket_event")):
+                scanner._run_reserved_scan(threading.Event(), None, home_first=True)
+            self.assertEqual(events[0], "home")
+            self.assertGreater(len(events), 2)
+            self.assertEqual(events[-1], (0, 0))
+
+    def test_plan_outside_travel_is_refused_before_any_move(self):
+        with tempfile.TemporaryDirectory() as d:
+            nav = self._make_nav(Path(d))
+            nav.bookmarks["bottom_middle"] = [5604, 1105]
+            nav.state["soft_limits"]["min_y"] = -500
+            with (mock.patch.object(scanner, "get_navigator", return_value=nav),
+                  mock.patch.object(nav, "move_to") as move,
+                  mock.patch.object(scanner, "set_led"), mock.patch.object(scanner, "emit_socket_event")):
+                with self.assertRaisesRegex(ValueError, "Scan not started"):
+                    scanner._run_scan("test", threading.Event(), timing_dir=Path(d))
+                move.assert_not_called()
+
     def test_unreached_tile_stops_before_capture(self):
         with tempfile.TemporaryDirectory() as d:
             nav = self._make_nav(Path(d))
