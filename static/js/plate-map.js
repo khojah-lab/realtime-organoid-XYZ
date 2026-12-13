@@ -132,6 +132,7 @@
         var travel = navState.soft_limits;
         var lims = Object.assign({}, travel);
         var geom = navState.geometry || { well_radius_steps: 1665 };
+        var fovWidth = geom.fov_width || 220, fovHeight = geom.fov_height || 210;
         var bookmarks = navState.bookmarks || {};
         var cam = navState.current_position || { x: 0, y: 0 };
         var isUncertain = !!navState.position_uncertain;
@@ -270,7 +271,7 @@
                 fill: "#163d82", "pointer-events": "none"
             })));
             // The upper rim is already visible at the Y limit through the top half of the FOV.
-            var visibleTop = travel.max_y + (name.startsWith("top_") ? (geom.fov_height || 210) / 2 : 0);
+            var visibleTop = travel.max_y + (name.startsWith("top_") ? fovHeight / 2 : 0);
             clipped.appendChild(svgEl("rect", {
                 x: toSvgX(travel.min_x), y: toSvgY(visibleTop),
                 width: toSvgX(travel.max_x) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - toSvgY(visibleTop),
@@ -315,14 +316,34 @@
             }
         });
 
-        // Reachable tile coordinate grid (always shown within soft limits)
-        var tileW = (geom.step_x || 187) * scale;
-        var tilesG = svgEl("g");
+        // Interior cells show the stitched pitch. Along the upper rim show the
+        // full camera frame, including the part of the photo beyond the outline.
+        var topRows = {};
+        displayTiles.forEach(function (tile) {
+            if (tile.well.startsWith("top_") && (topRows[tile.well] === undefined || tile.y > topRows[tile.well])) {
+                topRows[tile.well] = tile.y;
+            }
+        });
+        function tileLayer(id, maxY) {
+            var tileClip = svgEl("clipPath", { id: id });
+            tileClip.appendChild(svgEl("rect", {
+                x: toSvgX(travel.min_x), y: toSvgY(maxY),
+                width: (travel.max_x - travel.min_x) * scale,
+                height: (maxY - travel.min_y) * scale * yRatio
+            }));
+            defs.appendChild(tileClip);
+            return svgEl("g", { "clip-path": "url(#" + id + ")" });
+        }
+        var tilesG = tileLayer("pm-travel-tiles", travel.max_y);
+        var upperFrames = tileLayer("pm-upper-frames", travel.max_y + fovHeight / 2);
         Object.values(tileLayers).forEach(function (layer) { tilesG.appendChild(layer); });
 
         displayTiles.forEach(function (tile, idx) {
             var rowStep = navState.well_row_steps && navState.well_row_steps[tile.well];
-            var tileH = (rowStep || geom.step_y || 178) * scale * yRatio;
+            var isUpperFrame = tile.y === topRows[tile.well];
+            var layer = isUpperFrame ? upperFrames : tileLayers[tile.well];
+            var tileW = (isUpperFrame ? fovWidth : (geom.step_x || 187)) * scale;
+            var tileH = (isUpperFrame ? fovHeight : (rowStep || geom.step_y || 178)) * scale * yRatio;
             var isCenter = !!centerKeys[tile.x + "," + tile.y];
             var tileClass = "pm-tile";
             var dotClass = "pm-tile-dot";
@@ -349,7 +370,7 @@
 
             var tx = toSvgX(tile.x);
             var ty = toSvgY(tile.y);
-            tileLayers[tile.well].appendChild(svgEl("rect", {
+            layer.appendChild(svgEl("rect", {
                 x: tx - tileW / 2,
                 y: ty - tileH / 2,
                 width: tileW,
@@ -357,7 +378,7 @@
                 class: tileClass,
                 "data-idx": String(idx),
             }));
-            tileLayers[tile.well].appendChild(svgEl("circle", {
+            layer.appendChild(svgEl("circle", {
                 cx: tx,
                 cy: ty,
                 r: (!scanRunning && isCenter) ? "1.8" : "1.4",
@@ -365,15 +386,8 @@
                 class: dotClass,
             }));
         });
-        var tileClip = svgEl("clipPath", { id: "pm-travel-tiles" });
-        tileClip.appendChild(svgEl("rect", {
-            x: toSvgX(travel.min_x), y: toSvgY(travel.max_y),
-            width: toSvgX(travel.max_x) - toSvgX(travel.min_x),
-            height: toSvgY(travel.min_y) - toSvgY(travel.max_y)
-        }));
-        defs.appendChild(tileClip);
-        tilesG.setAttribute("clip-path", "url(#pm-travel-tiles)");
         clipped.appendChild(tilesG);
+        clipped.appendChild(upperFrames);
 
 
         // Snake path overlay (ONLY during scanning)
@@ -504,8 +518,7 @@
             warnEl: warnEl,
         };
 
-        // The cell is the stitched pitch. Show the uncropped camera frame on inspection.
-        var fovWidth = geom.fov_width || 220, fovHeight = geom.fov_height || 210;
+        // Hover always shows the uncropped camera frame.
         var frame = svgEl("rect", {
             width: fovWidth * scale, height: fovHeight * scale * yRatio,
             fill: "none", stroke: "#a53570", "stroke-width": 1.7,
