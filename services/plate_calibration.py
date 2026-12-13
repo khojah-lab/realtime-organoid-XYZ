@@ -13,8 +13,17 @@ ROW_RADII = {"bottom": (1570, 1570), "top": (1580, 1620)}
 
 
 PREVIOUS_CENTERS = {
-    "bottom_left": (850, 1130), "bottom_middle": (4800, 1130), "bottom_right": (9000, 1130)
+    "bottom_left": (850, 1130), "bottom_middle": (4800, 1130), "bottom_right": (9000, 1130),
+    "top_left": (850, 5080), "top_middle": (4800, 5080), "top_right": (9000, 5080),
 }
+# Camera centers when the rim first entered the indicated side of the image.
+UPPER_FIRST_VISIBLE = {
+    "top_left": {"top": (1150, 6700), "bottom": (1200, 3478), "right": (2706, 5130)},
+    "top_middle": {"top": (5280, 6670), "bottom": (5380, 3432),
+                   "left": (3506, 5130), "right": (6846, 5050)},
+    "top_right": {"top": (9210, 6632), "bottom": (9380, 3382), "left": (7596, 5050)},
+}
+SURVEY_FOV = (220, 210)
 # Only readings with the inner rim at the camera crosshair are contour points.
 CENTERED_RIMS = {
     "bottom_left": {"right": (2960, 1130), "top": (1150, 2900)},
@@ -60,14 +69,61 @@ def _lower_ellipses():
 LOWER_ELLIPSES = _lower_ellipses()
 
 
+def _upper_ellipse(well, readings):
+    """Fit a sheared ellipse through the observed edges of the camera field."""
+    half_x, half_y = (span / 2 for span in SURVEY_FOV)
+    xt, yt = readings["top"]
+    xb, yb = readings["bottom"]
+    mid_x, mid_y = (xt + xb) / 2, (yt + yb) / 2
+    half_span = (yt - yb) / 2 + half_y
+    shear = (xt - xb) / (2 * half_span)
+
+    # In these coordinates the two vertical readings become (0, +/-1).
+    # The ellipse has equation x*x - 2*h*x = k*(1 - y*y), so two lateral
+    # observations determine the horizontal center h and scale k.
+    def lateral(point):
+        x, y = point
+        dy = y - mid_y
+        return x - mid_x - shear * dy, 1 - (dy / half_span) ** 2
+
+    if well == "top_right":
+        right = (10450 + SURVEY_FOV[0], mid_y)  # previously estimated unseen rim
+    else:
+        x, y = readings["right"]
+        right = (x + half_x, y)
+    xr, wr = lateral(right)
+    h = 0.0  # TL: infer the unseen left side by symmetry about the top/bottom pair.
+    if "left" in readings:
+        x, y = readings["left"]
+        xl, wl = lateral((x - half_x, y))
+        h = (xr*xr/wr - xl*xl/wl) / (2 * (xr/wr - xl/wl))
+    k = (xr*xr - 2*h*xr) / wr
+    horizontal = math.sqrt(k + h*h)
+    vertical = half_span * horizontal / math.sqrt(k)
+    return ((round(mid_x + h), round(mid_y)), (horizontal, 0), (shear * vertical, vertical))
+
+
+UPPER_ELLIPSES = {well: _upper_ellipse(well, points) for well, points in UPPER_FIRST_VISIBLE.items()}
+WELL_ELLIPSES = {**LOWER_ELLIPSES, **UPPER_ELLIPSES}
+
+
+def well_row_step(well, radius, step_y):
+    """On the surveyed grid, land a row at the first-visible upper rim."""
+    if well not in UPPER_ELLIPSES or radius != 1665 or step_y != 178:
+        return step_y
+    distance = UPPER_FIRST_VISIBLE[well]["top"][1] - UPPER_ELLIPSES[well][0][1]
+    rows = round(distance / step_y)
+    return round(distance / rows)
+
+
 def well_axes(well, radius):
-    if well not in LOWER_ELLIPSES:
+    if well not in WELL_ELLIPSES:
         return None
-    return tuple(tuple(x * radius / 1665 for x in axis) for axis in LOWER_ELLIPSES[well][1:])
+    return tuple(tuple(x * radius / 1665 for x in axis) for axis in WELL_ELLIPSES[well][1:])
 
 
 def well_radii(well, radius, *, previous=False):
-    if well in LOWER_ELLIPSES and not previous:
+    if well in WELL_ELLIPSES and not previous:
         (ux, uy), (vx, vy) = well_axes(well, radius)
         w, h = math.hypot(ux, vx), math.hypot(uy, vy)
         return w, w, h, h

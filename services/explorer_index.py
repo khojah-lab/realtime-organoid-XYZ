@@ -40,7 +40,7 @@ import numpy as np
 
 from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
 from services.br_alignment import align_atlas, registration_frame
-from services.plate_calibration import FRAME, PREVIOUS_CENTERS, tile_intersects_well, well_axes, well_radii
+from services.plate_calibration import FRAME, PREVIOUS_CENTERS, tile_intersects_well, well_axes, well_radii, well_row_step
 from services.stage_navigator import WELL_SHORT_IDS, get_navigator
 
 # Visual 2x3 plate layout (top row left->right, bottom row left->right)
@@ -92,6 +92,7 @@ def build_plate_geometry(
     *,
     legacy: bool = False,
     previous: bool = False,
+    lower_survey_only: bool = False,
     bookmarks: dict[str, list[int]] | None = None,
     soft_limits: dict[str, int] | None = None,
     radius: int | None = None,
@@ -109,16 +110,19 @@ def build_plate_geometry(
     sx = int(step_x if step_x is not None else nav.geometry["step_x"])
     sy = int(step_y if step_y is not None else nav.geometry["step_y"])
 
-    if previous:
-        bms = {**bms, **PREVIOUS_CENTERS}
-    radii = {well: well_radii(well, r, previous=previous) for well in PLATE_LAYOUT_WELLS}
+    old_contours = {well for well in PLATE_LAYOUT_WELLS
+                    if previous or (lower_survey_only and well.startswith("top_"))}
+    bms = {**bms, **{well: PREVIOUS_CENTERS[well] for well in old_contours}}
+    radii = {well: well_radii(well, r, previous=well in old_contours) for well in PLATE_LAYOUT_WELLS}
     max_kx = int(max(max(v[:2]) for v in radii.values()) / sx + 0.5)
-    max_ky = int(max(max(v[2:]) for v in radii.values()) / sy + 0.5)
+    row_steps = {w: sy if w in old_contours else well_row_step(w, r, sy) for w in PLATE_LAYOUT_WELLS}
+    max_ky = max(int(max(radii[w][2:]) / row_steps[w] + 0.5) for w in PLATE_LAYOUT_WELLS)
     if legacy:
         bms = {row + "_" + col: [x, y] for row, y in (("top", 4000), ("bottom", 0))
                for col, x in (("left", 0), ("middle", 4000), ("right", 8000))}
         lims = dict(min_x=0, max_x=9300, min_y=-1200, max_y=6500)
         r, sx, sy = 1700, 300, 300
+        row_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sy)
         max_kx = max_ky = r // sx
     grid_cols = 2 * max_kx + 1
     grid_rows = 2 * max_ky + 1
@@ -128,19 +132,20 @@ def build_plate_geometry(
     total_clipped = 0
 
     for well in PLATE_LAYOUT_WELLS:
-        axes = None if previous or legacy else well_axes(well, r)
+        axes = None if well in old_contours or legacy else well_axes(well, r)
+        row_step = row_steps[well]
         cx, cy = int(bms[well][0]), int(bms[well][1])
         cells: list[dict[str, Any]] = []
         captured_count = 0
         clipped_count = 0
 
         for gr in range(grid_rows):
-            dy = (max_ky - gr) * sy
+            dy = (max_ky - gr) * row_step
             y = cy + dy
             for gc in range(grid_cols):
                 dx = (gc - max_kx) * sx
                 x = cx + dx
-                inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], sx, sy, axes)
+                inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], sx, row_step, axes)
                 if not inside:
                     continue
                 in_limits = (
@@ -168,6 +173,7 @@ def build_plate_geometry(
             "short_id": WELL_SHORT_IDS[well],
             "label": WELL_LABELS[well],
             "center": [cx, cy],
+            "step_y": row_step,
             "captured_count": captured_count,
             "clipped_count": clipped_count,
             "cells": cells,
@@ -192,10 +198,10 @@ def build_plate_geometry(
     }
 
 
-def _tile_thumbnail(img, geometry):
+def _tile_thumbnail(img, geometry, well):
     height, width = img.shape[:2]
     w = max(1, min(width, round(width * geometry["step_x"] / geometry["fov_width"])))
-    h = max(1, min(height, round(height * geometry["step_y"] / geometry["fov_height"])))
+    h = max(1, min(height, round(height * geometry["wells"][well]["step_y"] / geometry["fov_height"])))
     left, top = (width - w) // 2, (height - h) // 2
     return cv2.resize(img[top:top+h, left:left+w], (ATLAS_TILE_PX, ATLAS_TILE_PX), interpolation=cv2.INTER_AREA)
 
@@ -407,7 +413,7 @@ class ExplorerIndex:
                             frame = registration_frame(image, geometry)
                             if frame is not None:
                                 frames[cell["gr"], cell["gc"]] = frame
-                        canvas[y0:y0+ATLAS_TILE_PX, x0:x0+ATLAS_TILE_PX] = _tile_thumbnail(image, geometry)
+                        canvas[y0:y0+ATLAS_TILE_PX, x0:x0+ATLAS_TILE_PX] = _tile_thumbnail(image, geometry, well)
 
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     list(pool.map(draw, geometry["wells"][well]["cells"]))
@@ -483,7 +489,12 @@ class ExplorerIndex:
                 self._archive_checked = float("-inf")
             records = self._scan_image_files()
             remote = self._merge_archive(records) if self.include_archive else {}
-            layouts = {"current": build_plate_geometry(), "previous_home": build_plate_geometry(previous=True), "legacy": build_plate_geometry(legacy=True)}
+            layouts = {
+                "current": build_plate_geometry(),
+                "lower_survey": build_plate_geometry(lower_survey_only=True),
+                "previous_home": build_plate_geometry(previous=True),
+                "legacy": build_plate_geometry(legacy=True),
+            }
             layout_revision = hashlib.sha256(json.dumps(layouts, sort_keys=True).encode()).hexdigest()
             revision = self._revision(records) + str(self._archive_failed) + layout_revision
             deferred = {}
@@ -560,7 +571,7 @@ class ExplorerIndex:
                                 frame = registration_frame(img, geometry)
                                 if frame is not None:
                                     frames[cell["gr"], cell["gc"]] = frame
-                            thumb = _tile_thumbnail(img, geometry)
+                            thumb = _tile_thumbnail(img, geometry, well)
                             canvas[y0:y0 + ATLAS_TILE_PX, x0:x0 + ATLAS_TILE_PX] = thumb
 
                             # Tiny 8x8 grayscale fingerprint for longitudinal growth/activity score

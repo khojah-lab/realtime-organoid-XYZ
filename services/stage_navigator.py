@@ -61,7 +61,10 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
     "top_left": ("left", "bottom"),
 }
 _navigator_instance: "StageNavigator | None" = None
-from services.plate_calibration import FRAME, LOWER_ELLIPSES, well_axes, well_radii, tile_intersects_well
+from services.plate_calibration import (
+    FRAME, LOWER_ELLIPSES, UPPER_ELLIPSES, WELL_ELLIPSES, SURVEY_FOV,
+    well_axes, well_radii, well_row_step, tile_intersects_well,
+)
 
 HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
 
@@ -97,6 +100,7 @@ class StageNavigator:
         self.state: dict = {
             "coordinate_frame": FRAME,
             "lower_rim_survey": 1,
+            "upper_rim_survey": 1,
             "needs_home_xy": True,
             "updated_at": None,
             "focus_saved": False,
@@ -114,18 +118,13 @@ class StageNavigator:
                 "min_y": 0,
                 "max_y": 6700,
             },
-            "bookmarks": {
-                **{well: list(model[0]) for well, model in LOWER_ELLIPSES.items()},
-                "top_left": [850, 5080],
-                "top_middle": [4800, 5080],
-                "top_right": [9000, 5080],
-            },
+            "bookmarks": {well: list(model[0]) for well, model in WELL_ELLIPSES.items()},
             "geometry": {
                 "well_radius_steps": 1665,
                 "step_x": 187,
                 "step_y": 178,
-                "fov_width": 220,
-                "fov_height": 210,
+                "fov_width": SURVEY_FOV[0],
+                "fov_height": SURVEY_FOV[1],
                 "move_settle_sec": 0.5,
             },
         }
@@ -153,6 +152,8 @@ class StageNavigator:
                         self.state[key].update(loaded[key])
                 if loaded.get("lower_rim_survey") != 1:
                     self.bookmarks.update({w: list(model[0]) for w, model in LOWER_ELLIPSES.items()})
+                if loaded.get("upper_rim_survey") != 1:
+                    self.bookmarks.update({w: list(model[0]) for w, model in UPPER_ELLIPSES.items()})
                 if self.soft_limits["max_x"] > HOME_TRAVEL_MAX["x"]:
                     self.soft_limits["max_x"] = HOME_TRAVEL_MAX["x"]
                     self.soft_limits["min_x"] = min(self.soft_limits["min_x"], HOME_TRAVEL_MAX["x"])
@@ -186,7 +187,9 @@ class StageNavigator:
         with self._lock:
             return {
                 "needs_home_xy": self.state["needs_home_xy"],
-                "well_axes": {w: well_axes(w, self.geometry["well_radius_steps"]) for w in LOWER_ELLIPSES},
+                "well_axes": {w: well_axes(w, self.geometry["well_radius_steps"]) for w in WELL_ELLIPSES},
+                "well_row_steps": {w: well_row_step(w, self.geometry["well_radius_steps"], self.geometry["step_y"])
+                                   for w in WELL_ELLIPSES},
                 "well_radii": {w: well_radii(w, self.geometry["well_radius_steps"]) for w in self.bookmarks},
                 "updated_at": self.state["updated_at"],
                 "in_motion": self.state["in_motion"],
@@ -615,6 +618,7 @@ class StageNavigator:
         # Symmetric rows from bottom (center_y - max_ky*sy) to top (center_y + max_ky*sy)
         # so (center_x, center_y) is always included as the central tile.
         well = next((w for w, xy in self.bookmarks.items() if tuple(xy) == (center_x, center_y)), "")
+        sy = well_row_step(well, r, sy)
         axes = well_axes(well, r)
         radii = well_radii(well, r)
         radius_y = max(radii[2:])

@@ -50,6 +50,7 @@
             l: state.soft_limits || null,
             g: state.geometry || null,
             b: state.bookmarks || null,
+            rows: state.well_row_steps || null,
         });
     }
 
@@ -268,9 +269,11 @@
             clipped.appendChild(svgEl("path", Object.assign({}, outline, {
                 fill: "#163d82", "pointer-events": "none"
             })));
+            // The upper rim is already visible at the Y limit through the top half of the FOV.
+            var visibleTop = travel.max_y + (name.startsWith("top_") ? (geom.fov_height || 210) / 2 : 0);
             clipped.appendChild(svgEl("rect", {
-                x: toSvgX(travel.min_x), y: toSvgY(travel.max_y),
-                width: toSvgX(travel.max_x) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - toSvgY(travel.max_y),
+                x: toSvgX(travel.min_x), y: toSvgY(visibleTop),
+                width: toSvgX(travel.max_x) - toSvgX(travel.min_x), height: toSvgY(travel.min_y) - toSvgY(visibleTop),
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
@@ -314,11 +317,12 @@
 
         // Reachable tile coordinate grid (always shown within soft limits)
         var tileW = (geom.step_x || 187) * scale;
-        var tileH = (geom.step_y || 178) * scale * yRatio;
         var tilesG = svgEl("g");
         Object.values(tileLayers).forEach(function (layer) { tilesG.appendChild(layer); });
 
         displayTiles.forEach(function (tile, idx) {
+            var rowStep = navState.well_row_steps && navState.well_row_steps[tile.well];
+            var tileH = (rowStep || geom.step_y || 178) * scale * yRatio;
             var isCenter = !!centerKeys[tile.x + "," + tile.y];
             var tileClass = "pm-tile";
             var dotClass = "pm-tile-dot";
