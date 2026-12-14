@@ -71,12 +71,13 @@ class ExplorerTests(unittest.TestCase):
             _write_tile(images / "br_9258_2780_20261214_050000.jpg", (60, 150, 200))
             _write_tile(images / "tr_9122_6680_20261214_060000.jpg", (60, 150, 200))
             _write_tile(images / "tr_9122_6658_20261214_070000.jpg", (60, 150, 200))
+            _write_tile(images / "tr_9032_6636_20261214_080000.jpg", (60, 150, 200))
             data = idx.build()
             self.assertEqual([s["layout"] for s in data["scans"]],
                              ["legacy", "previous_home", "lower_survey", "first_upper_survey",
                               "first_visible_survey", "edge_survey_3", "edge_survey_4", "edge_survey_5",
                               "edge_survey_6", "edge_survey_7", "edge_survey_8", "edge_survey_9", "edge_survey_10",
-                              "edge_survey_11", "current"])
+                              "edge_survey_11", "edge_survey_12", "current"])
             for scan in data["scans"]:
                 geometry = data["geometries"][scan["layout"]]
                 for well, coords in scan["available"].items():

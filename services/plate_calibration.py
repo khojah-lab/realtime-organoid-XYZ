@@ -188,6 +188,10 @@ class EdgeSurvey(NamedTuple):
     # Share of the photo beyond the rim that the top row of tiles should
     # show; None means edge_fraction, the view of the full survey.
     top_row_fraction: float | None = None
+    # well -> (camera X, column step, "left" or "right"): slide that well by
+    # less than one step so a tile column sits at this camera X, holding the
+    # named rim where it is (the well gets narrower or wider by the slide).
+    well_columns: dict = {}
 
 
 EDGE_SURVEYS = {
@@ -295,10 +299,23 @@ EDGE_SURVEYS = {
             "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
             "top_right": {"top": (9042, 6660)},
         }, 0.1), top_row_fraction=0.1),
+    # Revision 12 with the top-right well's top vertex read again at
+    # (9032, 6638), and a tile wanted exactly there. Its top rim moves down
+    # another 22 steps, and its tile columns slide 90 steps left to put one
+    # at X=9032. The left rim stays at the rigid-plate position; the right
+    # rim, which is beyond the travel range, comes in by 180 steps.
+    13: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
+            "top_right": {"top": (9032, 6638)},
+        }, 0.1), top_row_fraction=0.1, well_columns={"top_right": (9032, 187, "left")}),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 12
+EDGE_SURVEY_REVISION = 13
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -433,6 +450,17 @@ def _own_rims(ellipse, sides, fraction):
                             horizontal=(width * math.sqrt(1 - lean * lean), 0.0), vertical=(lean * width, vy))
 
 
+def _slide_columns(ellipse, camera_x, step, held):
+    """Slide one well in X so a tile column sits at camera_x, holding one rim."""
+    (cx, cy), (vx, vy) = ellipse.center, ellipse.vertical
+    width = math.hypot(ellipse.horizontal[0], vx)
+    lean = vx / width
+    slide = (camera_x - cx + step / 2) % step - step / 2
+    width += slide if held == "left" else -slide
+    return ellipse._replace(center=(round(cx + slide), cy),
+                            horizontal=(width * math.sqrt(1 - lean * lean), 0.0), vertical=(lean * width, vy))
+
+
 def _plate_model(survey):
     fit = fit_plate(survey)
     ellipses = {well: _plate_ellipse(well, fit) for well in WELL_GRID}
@@ -442,6 +470,8 @@ def _plate_model(survey):
         readings, fraction = survey.well_rims
         for well, sides in readings.items():
             ellipses[well] = _own_rims(ellipses[well], sides, fraction)
+    for well, (camera_x, step, held) in survey.well_columns.items():
+        ellipses[well] = _slide_columns(ellipses[well], camera_x, step, held)
     return PlateModel(survey, fit, ellipses)
 
 
