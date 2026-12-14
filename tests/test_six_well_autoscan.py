@@ -245,6 +245,9 @@ class SixWellAutoscanTests(unittest.TestCase):
                     if well == "bottom_middle":
                         # Its own vertices: 35 steps left and narrower, 5 steps up.
                         error -= {"top": 5, "right": -70, "left": 0}[side]
+                    if well == "bottom_right":
+                        # Its own vertices: the left rim as fitted, the top rim 26 steps lower.
+                        error -= {"top": -26, "left": 0}[side]
                     with self.subTest(well=well, side=side):
                         self.assertLess(abs(error), 30)
                     errors.append(error)
@@ -252,7 +255,8 @@ class SixWellAutoscanTests(unittest.TestCase):
                 # where the slid plate still leaves that row inside the travel range.
                 tiles = nav.plan_multi_well_circular_scan(wells=[well])["wells"][0]["tiles"]
                 x, y = readings["top"][0] + shift[0], readings["top"][1] + shift[1] + 44
-                if well == "bottom_middle":
+                if well in PLATE.survey.well_rims[0]:
+                    y += {"bottom_middle": 5, "bottom_right": -26}[well]
                     own, own_fraction = PLATE.survey.well_rims
                     for side, reading in own[well].items():
                         self.assertLess(abs(rim[side] - rim_coordinate(side, reading, own_fraction)), 1)
@@ -316,7 +320,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(upgraded.bookmarks["top_left"], [1036, 5089])
             self.assertEqual(upgraded.bookmarks["top_middle"], [5079, 5061])
             self.assertEqual(upgraded.bookmarks["top_right"], [9122, 5033])
-            self.assertEqual(upgraded.bookmarks["bottom_right"], [9258, 1132])
+            self.assertEqual(upgraded.bookmarks["bottom_right"], [9258, 1106])
             self.assertEqual(upgraded.state["saved_height"], 321)
             self.assertFalse(upgraded.state["needs_home_xy"])
             self.assertEqual(upgraded.pos, data["current_position"])

@@ -257,10 +257,20 @@ EDGE_SURVEYS = {
         {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
         column_at=("bottom_left", 2855, 187), well_rims=(
         {"bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)}}, 0.1)),
+    # Revision 9 plus the bottom-right well's own vertices. Its left rim is
+    # exactly where the rigid plate put it; its top rim is 26 steps lower, so
+    # that well alone moves down 26 steps.
+    10: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9188, 2755)},
+        }, 0.1)),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 9
+EDGE_SURVEY_REVISION = 10
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
