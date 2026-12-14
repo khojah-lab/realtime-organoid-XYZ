@@ -348,10 +348,12 @@
                     </div>
 
                     <div class="exp-right">
-                        <label class="exp-label" for="exp-from">From</label>
-                        <input type="datetime-local" id="exp-from" class="exp-date">
-                        <label class="exp-label" for="exp-to">To</label>
-                        <input type="datetime-local" id="exp-to" class="exp-date">
+                        <span class="exp-label">From</span>
+                        <input type="hidden" id="exp-from">
+                        <button type="button" class="exp-date exp-date-btn" data-target="exp-from" aria-label="Start date">mm/dd/yyyy</button>
+                        <span class="exp-label">To</span>
+                        <input type="hidden" id="exp-to">
+                        <button type="button" class="exp-date exp-date-btn" data-target="exp-to" aria-label="End date">mm/dd/yyyy</button>
                         <button type="button" id="exp-download" class="exp-btn-primary login-only" disabled>⬇ Download</button>
                         <button type="button" id="exp-export-stitched" class="exp-btn login-only" disabled>⬇ Export Stitched</button>
                     </div>

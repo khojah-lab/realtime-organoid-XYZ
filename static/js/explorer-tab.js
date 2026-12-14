@@ -77,8 +77,133 @@
         var fInput = el("exp-from");
         var tInput = el("exp-to");
         if (!all.length || !fInput || !tInput) return;
-        if (!state.customFrom) fInput.value = String(all[0].timestamp || "").slice(0, 16);
-        if (!state.customTo) tInput.value = String(all[all.length - 1].timestamp || "").slice(0, 16);
+        if (!state.customFrom) fInput.value = String(all[0].timestamp || "").slice(0, 10);
+        if (!state.customTo) tInput.value = String(all[all.length - 1].timestamp || "").slice(0, 10);
+        syncDateButtons();
+    }
+
+    // ---- Date-only range picker: days with scans are bold black, others greyed out ----
+
+    var MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
+        "August", "September", "October", "November", "December"];
+    var picker = { el: null, target: null, year: 0, month: 0 };
+
+    function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+    function isoDate(y, m, d) { return y + "-" + pad2(m + 1) + "-" + pad2(d); }
+
+    function scanDates() {
+        var set = {};
+        var all = (state.manifest && state.manifest.scans) || [];
+        for (var i = 0; i < all.length; i++) {
+            var d = String(all[i].timestamp || "").slice(0, 10);
+            if (d) set[d] = true;
+        }
+        return set;
+    }
+
+    function syncDateButtons() {
+        var btns = document.querySelectorAll(".exp-date-btn");
+        for (var i = 0; i < btns.length; i++) {
+            var input = el(btns[i].getAttribute("data-target"));
+            var v = (input && input.value) || "";
+            btns[i].textContent = v.length === 10
+                ? v.slice(5, 7) + "/" + v.slice(8, 10) + "/" + v.slice(0, 4)
+                : "mm/dd/yyyy";
+        }
+    }
+
+    function closeDatePicker() {
+        if (picker.el) picker.el.hidden = true;
+        picker.target = null;
+    }
+
+    function renderDatePicker() {
+        var p = picker.el;
+        var has = scanDates();
+        var first = new Date(picker.year, picker.month, 1);
+        var startDow = first.getDay();
+        var daysInMonth = new Date(picker.year, picker.month + 1, 0).getDate();
+        var selected = (el(picker.target) && el(picker.target).value) || "";
+
+        var html = '<div class="exp-dp-head">'
+            + '<button type="button" class="exp-dp-nav" data-nav="-1" aria-label="Previous month">&#8249;</button>'
+            + '<span class="exp-dp-title">' + MONTH_NAMES[picker.month] + " " + picker.year + "</span>"
+            + '<button type="button" class="exp-dp-nav" data-nav="1" aria-label="Next month">&#8250;</button>'
+            + "</div><div class=\"exp-dp-grid\">";
+        ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].forEach(function (d) {
+            html += '<span class="exp-dp-dow">' + d + "</span>";
+        });
+        for (var i = 0; i < startDow; i++) html += "<span></span>";
+        for (var d = 1; d <= daysInMonth; d++) {
+            var iso = isoDate(picker.year, picker.month, d);
+            var cls = "exp-dp-day" + (has[iso] ? " has-scans" : "") + (iso === selected ? " selected" : "");
+            html += '<button type="button" class="' + cls + '" data-date="' + iso + '"'
+                + (has[iso] ? "" : " disabled") + ">" + d + "</button>";
+        }
+        html += "</div>";
+        p.innerHTML = html;
+    }
+
+    function openDatePicker(btn) {
+        var targetId = btn.getAttribute("data-target");
+        if (picker.el && !picker.el.hidden && picker.target === targetId) {
+            closeDatePicker();
+            return;
+        }
+        if (!picker.el) {
+            picker.el = document.createElement("div");
+            picker.el.className = "exp-datepicker";
+            picker.el.hidden = true;
+            document.body.appendChild(picker.el);
+            picker.el.addEventListener("click", function (ev) {
+                ev.stopPropagation();
+                var nav = ev.target.closest("[data-nav]");
+                if (nav) {
+                    picker.month += parseInt(nav.getAttribute("data-nav"), 10);
+                    if (picker.month < 0) { picker.month = 11; picker.year -= 1; }
+                    if (picker.month > 11) { picker.month = 0; picker.year += 1; }
+                    renderDatePicker();
+                    return;
+                }
+                var day = ev.target.closest("[data-date]");
+                if (day && !day.disabled) pickDate(day.getAttribute("data-date"));
+            });
+        }
+        picker.target = targetId;
+        var input = el(targetId);
+        var v = (input && input.value) || "";
+        var base = v.length === 10 ? new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, 1) : new Date();
+        picker.year = base.getFullYear();
+        picker.month = base.getMonth();
+        renderDatePicker();
+
+        picker.el.hidden = false;
+        var r = btn.getBoundingClientRect();
+        var w = picker.el.offsetWidth;
+        var h = picker.el.offsetHeight;
+        var left = Math.min(r.left, window.innerWidth - w - 8);
+        var top = r.bottom + 4;
+        if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+        picker.el.style.left = Math.max(8, left) + "px";
+        picker.el.style.top = top + "px";
+    }
+
+    function pickDate(iso) {
+        var fInput = el("exp-from");
+        var tInput = el("exp-to");
+        if (picker.target === "exp-from") {
+            fInput.value = iso;
+            state.customFrom = true;
+            if (tInput.value && tInput.value < iso) { tInput.value = iso; state.customTo = true; }
+        } else {
+            tInput.value = iso;
+            state.customTo = true;
+            if (fInput.value && fInput.value > iso) { fInput.value = iso; state.customFrom = true; }
+        }
+        closeDatePicker();
+        syncDateButtons();
+        applyDateFilter();
     }
 
     function applyDateFilter() {
@@ -86,7 +211,7 @@
         var lo = (el("exp-from") && el("exp-from").value) || "";
         var hi = (el("exp-to") && el("exp-to").value) || "";
         state.scans = all.filter(function (s) {
-            var ts = String(s.timestamp || "").slice(0, 16);
+            var ts = String(s.timestamp || "").slice(0, 10);
             if (lo && ts < lo) return false;
             if (hi && ts > hi) return false;
             return true;
@@ -607,10 +732,17 @@
             });
         }
 
-        var fInput = el("exp-from");
-        var tInput = el("exp-to");
-        if (fInput) fInput.addEventListener("change", function () { state.customFrom = true; applyDateFilter(); });
-        if (tInput) tInput.addEventListener("change", function () { state.customTo = true; applyDateFilter(); });
+        var dateBtns = document.querySelectorAll(".exp-date-btn");
+        for (var di = 0; di < dateBtns.length; di++) {
+            dateBtns[di].addEventListener("click", function (ev) {
+                ev.stopPropagation();
+                openDatePicker(this);
+            });
+        }
+        document.addEventListener("click", closeDatePicker);
+        document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closeDatePicker(); });
+        window.addEventListener("resize", closeDatePicker);
+        window.addEventListener("scroll", closeDatePicker, true);
 
         var btnDl = el("exp-download");
         if (btnDl) btnDl.addEventListener("click", function () { triggerDownload("tiles"); });
