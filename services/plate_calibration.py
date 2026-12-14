@@ -165,9 +165,11 @@ class EdgeSurvey(NamedTuple):
     # (camera center, rim points in the photo as fractions of the frame from
     # its lower-left corner). They widen the left half of that well only.
     left_sightings: dict = {}
-    # A later re-check of a few rims, as (readings, edge_fraction). The plate
-    # is rigid, so the whole fit is slid by the mean offset these show; use it
-    # when the plate or the home position has moved since the full survey.
+    # A later re-check of a few rims, as (readings, edge_fraction) or
+    # (readings, edge_fraction, counter_error). The plate is rigid, so the
+    # whole fit is slid by the mean offset these show; use it when the plate
+    # or the home position has moved since the full survey. counter_error is
+    # how far the position counter read too high when the readings were taken.
     recheck: tuple = ()
 
 
@@ -209,10 +211,18 @@ EDGE_SURVEYS = {
     # The origin photo of revision 4 predates this and is not carried over.
     5: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
         {"bottom_left": {"right": (2773, 1706), "top": (1061, 3352)}}, 0.1)),
+    # Revision 5 with its Y readings corrected: at camera (1076, 524) the
+    # stage was already at its lowest Y, so the counter read 524 too high
+    # during that re-check. With that removed the plate sits about 480 steps
+    # left of and 90 steps above revision 4, and the home origin lies just
+    # inside the bottom-left well, as the origin photo shows (rim across the
+    # lower-left corner only).
+    6: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2773, 1706), "top": (1061, 3352)}}, 0.1, (0, 524))),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 5
+EDGE_SURVEY_REVISION = 6
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -261,14 +271,15 @@ def fit_plate(survey):
     # Slide the fit onto the re-checked rims: mean offset along each axis.
     offsets = ([], [])
     if survey.recheck:
-        readings, fraction = survey.recheck
+        readings, fraction, *counter_error = survey.recheck
+        counter_error = counter_error[0] if counter_error else (0, 0)
         for well, sides in readings.items():
             col, row = WELL_GRID[well]
             for side, reading in sides.items():
                 axis = 1 if side in ("top", "bottom") else 0
                 sign = 1 if side in ("top", "right") else -1
                 fitted = (ox, oy)[axis] + col * (cx, cy)[axis] + row * (rx, ry)[axis] + sign * (a, b)[axis]
-                offsets[axis].append(rim_coordinate(side, reading, fraction) - fitted)
+                offsets[axis].append(rim_coordinate(side, reading, fraction) - counter_error[axis] - fitted)
     shift = tuple(float(sum(v) / len(v)) if v else 0.0 for v in offsets)
     return {"origin": (float(ox) + shift[0], float(oy) + shift[1]), "col_step": (float(cx), float(cy)),
             "row_step": (float(rx), float(ry)), "half_width": float(a), "half_height": float(b),
