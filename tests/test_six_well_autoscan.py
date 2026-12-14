@@ -248,6 +248,8 @@ class SixWellAutoscanTests(unittest.TestCase):
                     if well == "bottom_right":
                         # Its own vertices: the left rim as fitted, the top rim 26 steps lower.
                         error -= {"top": -26, "left": 0}[side]
+                    if well == "top_right" and side == "top":
+                        error -= -22  # its own top vertex
                     with self.subTest(well=well, side=side):
                         self.assertLess(abs(error), 30)
                     errors.append(error)
@@ -256,7 +258,7 @@ class SixWellAutoscanTests(unittest.TestCase):
                 tiles = nav.plan_multi_well_circular_scan(wells=[well])["wells"][0]["tiles"]
                 x, y = readings["top"][0] + shift[0], readings["top"][1] + shift[1] + 44
                 if well in PLATE.survey.well_rims[0]:
-                    y += {"bottom_middle": 5, "bottom_right": -26}[well]
+                    y += {"bottom_middle": 5, "bottom_right": -26, "top_right": -22}[well]
                     own, own_fraction = PLATE.survey.well_rims
                     for side, reading in own[well].items():
                         self.assertLess(abs(rim[side] - rim_coordinate(side, reading, own_fraction)), 1)
@@ -321,7 +323,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())["upper_rim_survey"], EDGE_SURVEY_REVISION)
             self.assertEqual(upgraded.bookmarks["top_left"], [1036, 5089])
             self.assertEqual(upgraded.bookmarks["top_middle"], [5079, 5061])
-            self.assertEqual(upgraded.bookmarks["top_right"], [9122, 5033])
+            self.assertEqual(upgraded.bookmarks["top_right"], [9122, 5011])
             self.assertEqual(upgraded.bookmarks["bottom_right"], [9258, 1106])
             self.assertEqual(upgraded.state["saved_height"], 321)
             self.assertFalse(upgraded.state["needs_home_xy"])
@@ -365,7 +367,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 309454)
+            self.assertEqual(total_steps, 309410)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
