@@ -317,3 +317,8 @@ body[data-authed="0"] .login-only { display: none !important; }
     opacity: 0.5;
     user-select: none;
 }
+
+/* Shown above locked controls and in place of login-only tabs */
+.control-hint { margin: 4px 0; font-size: 13px; color: #8a5a00; }
+.control-hint:empty { display: none; }
+.login-prompt { padding: 24px; text-align: center; color: #53677c; }

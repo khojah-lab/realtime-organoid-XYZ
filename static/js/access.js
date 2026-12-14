@@ -48,6 +48,9 @@
         $("#btn-release-control").prop("hidden", !state.controlling);
         $("#btn-logout").prop("hidden", !state.authed);
         $(".needs-control").prop("inert", !state.controlling);
+        $(".control-hint").text(!state.authed
+            ? (state.login_available ? "Log in to control the microscope." : "Viewing only: control login is not configured.")
+            : state.controlling ? "" : "Take control to use these controls.");
     }
 
     function refresh() {

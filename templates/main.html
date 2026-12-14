@@ -64,6 +64,7 @@
                 <button id="scan-unlock-btn" type="button">Unlock anyway</button>
             </div>
 
+            <p class="control-hint" role="status"></p>
             <div class="controls-row needs-control">
 
                 <!-- XY PAD -->
@@ -140,6 +141,7 @@
             </div>
 
             <!-- Direct Coordinate Goto -->
+            <p class="control-hint" role="status"></p>
             <div class="nav-goto-row needs-control">
                 <span class="nav-goto-label">Go to XY:</span>
                 <input type="number" id="nav-goto-x" class="nav-coord-input" placeholder="X" value="0">
@@ -217,20 +219,18 @@
         <div class="bottom-tab-bar" role="tablist" aria-label="Dashboard tools">
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="capture">📷 Photo Capture</button>
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="library">🖼️ Image Library</button>
-            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="storage">💾 Storage</button>
-            {% endif %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="log">📜 Log</button>
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="explorer">🔬 Explorer</button>
-            {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="beads">📈 Time Plot</button>
-            {% endif %}
             <small class="bottom-tab-hint">Image Library, Explorer &amp; Time Plot take a moment to load.</small>
         </div>
 
         {% include 'drive-library.html' %}
         {% if authed %}
         {% include 'bead_plot.html' %}
+        {% else %}
+        <div class="bottom-tab-panel login-prompt" data-panel="beads" hidden>Log in to view the Time Plot.</div>
         {% endif %}
         <!-- TAB 1: PHOTO CAPTURE (Recent 24 Manual Captures + Image Browser) -->
         <div class="bottom-tab-panel" data-panel="capture" hidden>
@@ -309,6 +309,8 @@
         <div class="bottom-tab-panel needs-control" data-panel="storage" hidden>
             {% include 'drive_storage_panel.html' %}
         </div>
+        {% else %}
+        <div class="bottom-tab-panel login-prompt" data-panel="storage" hidden>Log in to view and change image storage.</div>
         {% endif %}
 
         <!-- TAB 3: LOG -->

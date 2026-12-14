@@ -179,15 +179,23 @@ class AccessFlowTests(unittest.TestCase):
 
     def test_page_shows_image_tabs_but_no_download_data_to_anonymous_viewers(self):
         anonymous = self.app.test_client().get("/").get_data(as_text=True)
-        for shown in ('data-tab="capture"', 'data-tab="library"', 'data-tab="explorer"', 'data-tab="log"', "drive-library.js", "explorer-tab.js", "image-browser.js"):
+        # Every tab is listed; the login-only ones show a prompt instead of their content
+        for shown in ('data-tab="capture"', 'data-tab="library"', 'data-tab="explorer"', 'data-tab="log"',
+                      'data-tab="storage"', 'data-tab="beads"', "drive-library.js", "explorer-tab.js", "image-browser.js",
+                      'class="bottom-tab-panel login-prompt" data-panel="storage"',
+                      'class="bottom-tab-panel login-prompt" data-panel="beads"'):
             self.assertIn(shown, anonymous)
-        for hidden in ('data-tab="storage"', 'data-tab="beads"', "bead-plot.js"):
+        for hidden in ("bead-plot.js", 'id="storage-panel"', 'id="bead-charts"'):
             self.assertNotIn(hidden, anonymous)
+        client = self.app.test_client()
+        self.assertEqual(client.get("/api/bead-plot/dates").status_code, 401)
+        self.assertEqual(client.get("/drive-storage/status").status_code, 401)
         self.assertIn('class="cb-row login-only" id="cb-actions"', anonymous)  # hidden by CSS for anonymous
         self.login(self.alice)
         logged_in = self.alice.get("/").get_data(as_text=True)
         for shown in ('data-tab="storage"', 'data-tab="beads"', "bead-plot.js"):
             self.assertIn(shown, logged_in)
+        self.assertNotIn("login-prompt", logged_in)
 
     def test_anonymous_gets_thumbnails_but_not_full_size_or_downloads(self):
         client = self.app.test_client()
