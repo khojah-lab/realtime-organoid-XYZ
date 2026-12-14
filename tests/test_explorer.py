@@ -75,14 +75,16 @@ class ExplorerTests(unittest.TestCase):
             _write_tile(images / "tm_5119_5051_20261214_090000.jpg", (60, 150, 200))
             _write_tile(images / "tm_5150_5049_20261214_100000.jpg", (60, 150, 200))
             _write_tile(images / "tm_4979_5049_20261214_110000.jpg", (60, 150, 200))
-            _write_tile(images / "tm_4979_5085_20261214_120000.jpg", (60, 150, 200))
+            _write_tile(images / "tl_1036_5089_20261214_120000.jpg", (60, 150, 200))
+            _write_tile(images / "tl_980_5099_20261214_130000.jpg", (60, 150, 200))
             data = idx.build()
             self.assertEqual([s["layout"] for s in data["scans"]],
                              ["legacy", "previous_home", "lower_survey", "first_upper_survey",
                               "first_visible_survey", "edge_survey_3", "edge_survey_4", "edge_survey_5",
                               "edge_survey_6", "edge_survey_7", "edge_survey_8", "edge_survey_9", "edge_survey_10",
                               "edge_survey_11", "edge_survey_12", "edge_survey_13",
-                              "edge_survey_14", "edge_survey_15", "edge_survey_16", "current"])
+                              "edge_survey_14", "edge_survey_15", "edge_survey_16",
+                              "edge_survey_17", "current"])
             for scan in data["scans"]:
                 geometry = data["geometries"][scan["layout"]]
                 for well, coords in scan["available"].items():

@@ -195,6 +195,11 @@ class EdgeSurvey(NamedTuple):
     # well -> tile column step for that well alone, where two of its vertices
     # must both carry a tile and are not a whole number of default steps apart.
     well_col_steps: dict = {}
+    # well -> highest camera Y the stage reaches. Where that well's top row of
+    # tiles would fall above it and be dropped, the well is made just short
+    # enough, holding its bottom rim, for the row to fit. Only for wells whose
+    # top rim is out of reach and so cannot be read.
+    top_row_within: dict = {}
 
 
 EDGE_SURVEYS = {
@@ -379,10 +384,30 @@ EDGE_SURVEYS = {
         }, 0.1), top_row_fraction=0.1,
         well_columns={"top_right": (9032, 187, "left"), "top_middle": (4979, 184, "left")},
         well_col_steps={"top_middle": 184}),
+    # Revision 17 plus the top-left well's own vertices: bottom rim 62 steps
+    # higher and right rim 119 steps further left than the rigid plate put
+    # them. Its top rim is beyond the travel range, so its height is set to
+    # bring the top row of tiles inside the range (Y=6692, with the rim in
+    # view) instead of leaving a blank row. A 180-step column puts tiles on
+    # the right vertex (X=2600) and the bottom vertex (X=1160); the left rim
+    # is out of reach.
+    18: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
+            "top_right": {"top": (9032, 6638)},
+            "top_middle": {"left": (3320, 5109), "top": (4979, 6698), "bottom": (5150, 3472)},
+            "top_left": {"bottom": (1157, 3502), "right": (2600, 5159)},
+        }, 0.1), top_row_fraction=0.1, top_row_within={"top_left": 6700},
+        well_columns={"top_right": (9032, 187, "left"), "top_middle": (4979, 184, "left"),
+                      "top_left": (2600, 180, "right")},
+        well_col_steps={"top_middle": 184, "top_left": 180}),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 17
+EDGE_SURVEY_REVISION = 18
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -528,6 +553,23 @@ def _slide_columns(ellipse, camera_x, step, held):
                             horizontal=(width * math.sqrt(1 - lean * lean), 0.0), vertical=(lean * width, vy))
 
 
+def _row_reach(height, offset, step_y=178):
+    """Center-to-top-row distance and row step for a well of this half-height."""
+    distance = height - offset
+    rows = round(distance / step_y)
+    step = round(distance / rows)
+    return rows * step, step
+
+
+def _fit_top_row(ellipse, limit, offset):
+    """Shorten a well from the top until its top row of tiles is within limit."""
+    (cx, cy), (vx, vy) = ellipse.center, ellipse.vertical
+    bottom = cy - vy
+    while bottom + vy + _row_reach(vy, offset)[0] > limit:
+        vy -= 1
+    return ellipse._replace(center=(cx, round(bottom + vy)), vertical=(vx, vy))
+
+
 def _plate_model(survey):
     fit = fit_plate(survey)
     ellipses = {well: _plate_ellipse(well, fit) for well in WELL_GRID}
@@ -537,6 +579,8 @@ def _plate_model(survey):
         readings, fraction = survey.well_rims
         for well, sides in readings.items():
             ellipses[well] = _own_rims(ellipses[well], sides, fraction)
+    for well, limit in survey.top_row_within.items():
+        ellipses[well] = _fit_top_row(ellipses[well], limit, rim_offset(1, survey.top_row_fraction))
     for well, (camera_x, step, held) in survey.well_columns.items():
         ellipses[well] = _slide_columns(ellipses[well], camera_x, step, held)
     return PlateModel(survey, fit, ellipses)

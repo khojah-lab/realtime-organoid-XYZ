@@ -640,6 +640,11 @@ class StageNavigator:
 
         for row_idx, dy in enumerate(y_offsets):
             y = center_y + dy
+            if lims["min_y"] <= y < lims["min_y"] + LIMIT_SWITCH_MARGIN:
+                # A bottom row that falls inside the limit-switch margin is
+                # taken at the margin instead of being left out; no other row moves.
+                y = lims["min_y"] + LIMIT_SWITCH_MARGIN
+                dy = y - center_y
             if not (lims["min_y"] + LIMIT_SWITCH_MARGIN <= y <= lims["max_y"]):
                 continue
 

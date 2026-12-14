@@ -171,6 +171,11 @@ def build_plate_geometry(
         for gr in range(grid_rows):
             dy = (max_ky - gr) * row_step
             y = cy + dy
+            if lims["min_y"] <= y < lims["min_y"] + margin:
+                # Same rule as the scan plan: a bottom row inside the
+                # limit-switch margin is taken at the margin.
+                y = lims["min_y"] + margin
+                dy = y - cy
             for gc in range(grid_cols):
                 dx = (gc - max_kx) * col_step
                 x = cx + dx

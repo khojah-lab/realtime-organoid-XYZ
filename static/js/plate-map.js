@@ -326,10 +326,33 @@
         defs.appendChild(hatch);
         var edgeG = svgEl("g");
 
+        // Lowest planned row of each well: below its photos nothing is scanned.
+        var lowestRow = {};
+        var rowsOf = {};
+        flatTiles.forEach(function (tile) {
+            if (!(tile.well in lowestRow) || tile.y < lowestRow[tile.well]) lowestRow[tile.well] = tile.y;
+            (rowsOf[tile.well] = rowsOf[tile.well] || {})[tile.y] = true;
+        });
+        // A row moved up to the limit-switch margin sits closer than one row
+        // step to the row above it; its cells stop where that row's cells begin.
+        function cellTop(tile, rowStep) {
+            var top = tile.y + rowStep / 2;
+            Object.keys(rowsOf[tile.well] || {}).forEach(function (y) {
+                y = Number(y);
+                if (y > tile.y && y - rowStep / 2 < top) top = y - rowStep / 2;
+            });
+            return top;
+        }
+
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (!Array.isArray(coords) || coords.length < 2) return;
             var shape = wellShape(name, coords);
+            // The light area ends where the lowest row's photos end, so wells
+            // show the same margin between their last row and the dark area.
+            // The dark area never rises above the travel limit.
+            var seenMinY = name in lowestRow
+                ? Math.max(seen.min_y, Math.min(travel.min_y, lowestRow[name] - fovHeight / 2)) : seen.min_y;
             shapes[name] = shape;
             var d = shape.outline(144).map(function (p, i) {
                 return (i ? "L" : "M") + toSvgX(p[0]).toFixed(2) + " " + toSvgY(p[1]).toFixed(2);
@@ -350,7 +373,7 @@
             // Light area: the part of the well that photos taken inside the travel range can show.
             clipped.appendChild(svgEl("rect", {
                 x: toSvgX(seen.min_x), y: toSvgY(seen.max_y),
-                width: toSvgX(seen.max_x) - toSvgX(seen.min_x), height: toSvgY(seen.min_y) - toSvgY(seen.max_y),
+                width: toSvgX(seen.max_x) - toSvgX(seen.min_x), height: toSvgY(seenMinY) - toSvgY(seen.max_y),
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
@@ -440,11 +463,13 @@
 
             var tx = toSvgX(tile.x);
             var ty = toSvgY(tile.y);
+            var stepY = rowStep || geom.step_y || 178;
+            var cellY = toSvgY(cellTop(tile, stepY));
             layer.appendChild(svgEl("rect", {
                 x: tx - tileW / 2,
-                y: ty - tileH / 2,
+                y: cellY,
                 width: tileW,
-                height: tileH,
+                height: ty + tileH / 2 - cellY,
                 class: tileClass,
                 "data-idx": String(idx),
             }));
