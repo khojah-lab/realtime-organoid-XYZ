@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Developers · Cloud Based Microscopy</title>
+<link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<style>
+    .developers-page { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    .developers-page h1 { font-size: xx-large; margin: 0 0 20px; }
+    .developer-list { list-style: none; padding: 0; margin: 0 0 28px; }
+    .developer-list li {
+        padding: 14px 18px;
+        margin-bottom: 10px;
+        background: #fff;
+        border: 1px solid #d0d4dc;
+        border-radius: 8px;
+    }
+    .developer-name { display: block; font-size: 20px; font-weight: 600; }
+    .developer-email { font-family: sans-serif; font-size: 14px; }
+</style>
+</head>
+<body>
+<main class="developers-page">
+    <h1>Developers</h1>
+    <ul class="developer-list">
+        {% for dev in developers %}
+        <li>
+            <span class="developer-name">{{ dev.name }}</span>
+            <a class="developer-email" href="mailto:{{ dev.email }}">{{ dev.email }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    <a href="{{ url_for('main.index') }}">&larr; Back to the microscope</a>
+</main>
+</body>
+</html>

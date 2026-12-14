@@ -173,6 +173,11 @@ class AccessFlowTests(unittest.TestCase):
     def test_anonymous_can_view_but_not_control_or_browse_images(self):
         client = self.app.test_client()
         self.assertEqual(client.get("/scan_status").status_code, 200)
+        developers = client.get("/developers")
+        self.assertEqual(developers.status_code, 200)
+        page = developers.get_data(as_text=True)
+        names = ["Ricki Rui Chen", "Eric Gan", "Nicolas Toon", "Amy Zhao"]
+        self.assertEqual(sorted(names, key=page.index), names)
         self.assertEqual(client.get("/access/state").get_json()["authed"], False)
         self.assertEqual(client.post("/up", headers=ORIGIN).status_code, 401)
         self.assertEqual(client.post("/scan_now", headers=ORIGIN).status_code, 401)

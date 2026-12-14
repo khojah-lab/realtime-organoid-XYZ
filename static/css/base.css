@@ -310,6 +310,28 @@ body {
     #access-bar input { width: 120px; }
 }
 
+/* Link to the developers page, top right */
+#developers-link {
+    position: fixed;
+    top: 10px;
+    right: 14px;
+    z-index: 900;
+    padding: 4px 12px;
+    background: #fff;
+    border: 1px solid #d0d4dc;
+    border-radius: 999px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+    font-family: sans-serif;
+    font-size: 13px;
+    color: #1565c0;
+}
+
+#developers-link:hover { background: #e3f2fd; text-decoration: none; }
+
+@media (max-width: 900px) {
+    #developers-link { position: static; display: inline-block; margin-bottom: 6px; }
+}
+
 /* Downloads and full-resolution views: shown only to logged-in users */
 body[data-authed="0"] .login-only { display: none !important; }
 

@@ -36,6 +36,7 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 VIEW_ENDPOINTS = frozenset({
     "static",
     "main.index",
+    "main.developers",
     "main.video",
     "main.hardware_status",
     "main.recent_logs",

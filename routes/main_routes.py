@@ -37,6 +37,21 @@ def index():
     return render_template("main.html")
 
 
+# Shown on /developers, in this order.
+DEVELOPERS = (
+    {"name": "Ricki Rui Chen", "email": "ruc018@ucsd.edu"},
+    {"name": "Eric Gan",       "email": "ergan@ucsd.edu"},
+    {"name": "Nicolas Toon",   "email": "nitoon@ucsd.edu"},
+    {"name": "Amy Zhao",       "email": "amz004@ucsd.edu"},
+)
+
+
+@main_bp.route("/developers")
+def developers():
+    """Render the page listing the project's developers."""
+    return render_template("developers.html", developers=DEVELOPERS)
+
+
 @main_bp.route("/video")
 def video():
     """Live multipart MJPEG stream from the microscope camera."""
