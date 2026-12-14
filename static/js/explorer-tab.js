@@ -485,8 +485,10 @@
         document.querySelectorAll("[data-exp-nudge]").forEach(function (btn) {
             btn.addEventListener("click", function () {
                 var geom = scanGeometry();
-                var sx = (geom && geom.step_x) || 300;
-                var sy = (geom && geom.step_y) || 300;
+                // A well may have its own column and row step.
+                var wellGeom = (geom && geom.wells && geom.wells[state.well]) || {};
+                var sx = wellGeom.step_x || (geom && geom.step_x) || 300;
+                var sy = wellGeom.step_y || (geom && geom.step_y) || 300;
                 var parts = btn.dataset.expNudge.split(",");
                 var nx = state.coord.x + parseInt(parts[0], 10) * sx;
                 var ny = state.coord.y + parseInt(parts[1], 10) * sy;

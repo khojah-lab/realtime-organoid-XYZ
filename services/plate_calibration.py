@@ -192,6 +192,9 @@ class EdgeSurvey(NamedTuple):
     # less than one step so a tile column sits at this camera X, holding the
     # named rim where it is (the well gets narrower or wider by the slide).
     well_columns: dict = {}
+    # well -> tile column step for that well alone, where two of its vertices
+    # must both carry a tile and are not a whole number of default steps apart.
+    well_col_steps: dict = {}
 
 
 EDGE_SURVEYS = {
@@ -326,10 +329,27 @@ EDGE_SURVEYS = {
             "top_right": {"top": (9032, 6638)},
             "top_middle": {"left": (3436, 5121), "top": (4999, 6700)},
         }, 0.1), top_row_fraction=0.1, well_columns={"top_right": (9032, 187, "left")}),
+    # Revision 14 with a tile on the top-middle well's top vertex, re-read at
+    # (4979, 6698), as well as on its left vertex at X=3436. The two are 1543
+    # steps apart, which is nine columns of 171, so this well alone uses a
+    # 171-step column: columns at 3440 (4 from the left vertex) and 4979. Its
+    # center moves 31 steps right to stay on a column; the left rim is held
+    # and the right rim moves out 62 steps.
+    15: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
+            "top_right": {"top": (9032, 6638)},
+            "top_middle": {"left": (3436, 5121), "top": (4979, 6698)},
+        }, 0.1), top_row_fraction=0.1,
+        well_columns={"top_right": (9032, 187, "left"), "top_middle": (4979, 171, "left")},
+        well_col_steps={"top_middle": 171}),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 14
+EDGE_SURVEY_REVISION = 15
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -515,6 +535,13 @@ def well_row_step(well, radius, step_y, *, upper_survey=None, plate=PLATE):
         return step_y
     rows = round(distance / step_y)
     return round(distance / rows)
+
+
+def well_col_step(well, radius, step_x, *, plate=PLATE):
+    """On the surveyed grid, a well may carry its own tile column step."""
+    if radius != 1665 or step_x != 187:
+        return step_x
+    return plate.survey.well_col_steps.get(well, step_x)
 
 
 def well_axes(well, radius, *, models=WELL_ELLIPSES):

@@ -42,7 +42,8 @@ from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
 from services.br_alignment import align_atlas, registration_frame
 from services.plate_calibration import (
     EDGE_SURVEY_REVISION, FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, FIRST_VISIBLE_ELLIPSES,
-    PLATE_MODELS, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE, tile_intersects_well, well_axes, well_radii, well_row_step,
+    PLATE_MODELS, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE, tile_intersects_well, well_axes, well_col_step,
+    well_radii, well_row_step,
 )
 from services.stage_navigator import LIMIT_SWITCH_MARGIN, WELL_SHORT_IDS, get_navigator
 
@@ -130,8 +131,11 @@ def build_plate_geometry(
             bms = {**bms, **{w: list(m.center) for w, m in models.items()}}
     bms = {**bms, **{well: PREVIOUS_CENTERS[well] for well in old_contours}}
     radii = {w: well_radii(w, r, previous=w in old_contours, models=models) for w in PLATE_LAYOUT_WELLS}
-    max_kx = int(max(max(v[:2]) for v in radii.values()) / sx + 0.5)
     row_kwargs = {"upper_survey": upper_survey} if upper_survey else {"plate": plate}
+    # Only fitted plates give a well its own column step.
+    col_steps = {w: sx if upper_survey or w in old_contours else well_col_step(w, r, sx, plate=plate)
+                 for w in PLATE_LAYOUT_WELLS}
+    max_kx = max(int(max(radii[w][:2]) / col_steps[w] + 0.5) for w in PLATE_LAYOUT_WELLS)
     row_steps = {w: sy if w in old_contours else well_row_step(w, r, sy, **row_kwargs)
                  for w in PLATE_LAYOUT_WELLS}
     max_ky = max(int(max(radii[w][2:]) / row_steps[w] + 0.5) for w in PLATE_LAYOUT_WELLS)
@@ -141,6 +145,7 @@ def build_plate_geometry(
         lims = dict(min_x=0, max_x=9300, min_y=-1200, max_y=6500)
         r, sx, sy = 1700, 300, 300
         row_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sy)
+        col_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sx)
         max_kx = max_ky = r // sx
     # Only the current layout leaves out tiles near the limit switches; older
     # scans were taken without that margin.
@@ -157,6 +162,7 @@ def build_plate_geometry(
     for well in PLATE_LAYOUT_WELLS:
         axes = None if well in old_contours or legacy else well_axes(well, r, models=models)
         row_step = row_steps[well]
+        col_step = col_steps[well]
         cx, cy = int(bms[well][0]), int(bms[well][1])
         cells: list[dict[str, Any]] = []
         captured_count = 0
@@ -166,9 +172,9 @@ def build_plate_geometry(
             dy = (max_ky - gr) * row_step
             y = cy + dy
             for gc in range(grid_cols):
-                dx = (gc - max_kx) * sx
+                dx = (gc - max_kx) * col_step
                 x = cx + dx
-                inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], sx, row_step, axes)
+                inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], col_step, row_step, axes)
                 if not inside:
                     continue
                 in_limits = (
@@ -196,6 +202,7 @@ def build_plate_geometry(
             "short_id": WELL_SHORT_IDS[well],
             "label": WELL_LABELS[well],
             "center": [cx, cy],
+            "step_x": col_step,
             "step_y": row_step,
             "captured_count": captured_count,
             "clipped_count": clipped_count,
@@ -223,7 +230,8 @@ def build_plate_geometry(
 
 def _tile_thumbnail(img, geometry, well):
     height, width = img.shape[:2]
-    w = max(1, min(width, round(width * geometry["step_x"] / geometry["fov_width"])))
+    step_x = geometry["wells"][well].get("step_x", geometry["step_x"])
+    w = max(1, min(width, round(width * step_x / geometry["fov_width"])))
     h = max(1, min(height, round(height * geometry["wells"][well]["step_y"] / geometry["fov_height"])))
     left, top = (width - w) // 2, (height - h) // 2
     return cv2.resize(img[top:top+h, left:left+w], (ATLAS_TILE_PX, ATLAS_TILE_PX), interpolation=cv2.INTER_AREA)

@@ -63,7 +63,7 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
 _navigator_instance: "StageNavigator | None" = None
 from services.plate_calibration import (
     FRAME, EDGE_SURVEY_REVISION, WELL_ELLIPSES, SURVEY_FOV,
-    well_axes, well_radii, well_row_step, tile_intersects_well,
+    well_axes, well_col_step, well_radii, well_row_step, tile_intersects_well,
 )
 
 HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
@@ -196,6 +196,8 @@ class StageNavigator:
                 "well_axes": {w: well_axes(w, self.geometry["well_radius_steps"]) for w in WELL_ELLIPSES},
                 "well_left_width_ratio": {w: m.left_width / m.horizontal[0]
                                           for w, m in WELL_ELLIPSES.items() if m.left_width},
+                "well_col_steps": {w: well_col_step(w, self.geometry["well_radius_steps"], self.geometry["step_x"])
+                                   for w in WELL_ELLIPSES},
                 "well_row_steps": {w: well_row_step(w, self.geometry["well_radius_steps"], self.geometry["step_y"])
                                    for w in WELL_ELLIPSES},
                 "well_radii": {w: well_radii(w, self.geometry["well_radius_steps"]) for w in self.bookmarks},
@@ -629,6 +631,7 @@ class StageNavigator:
         # so (center_x, center_y) is always included as the central tile.
         well = next((w for w, xy in self.bookmarks.items() if tuple(xy) == (center_x, center_y)), "")
         sy = well_row_step(well, r, sy)
+        sx = well_col_step(well, r, sx)
         axes = well_axes(well, r)
         radii = well_radii(well, r)
         radius_y = max(radii[2:])

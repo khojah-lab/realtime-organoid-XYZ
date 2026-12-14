@@ -411,7 +411,8 @@
             var rowStep = navState.well_row_steps && navState.well_row_steps[tile.well];
             var layer = tileLayers[tile.well] || tilesG;
             var shape = shapes[tile.well];
-            var tileW = (geom.step_x || 187) * scale;
+            var colStep = navState.well_col_steps && navState.well_col_steps[tile.well];
+            var tileW = (colStep || geom.step_x || 187) * scale;
             var tileH = (rowStep || geom.step_y || 178) * scale * yRatio;
             var isCenter = !!centerKeys[tile.x + "," + tile.y];
             var tileClass = "pm-tile";
