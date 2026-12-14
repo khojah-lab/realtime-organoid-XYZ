@@ -206,7 +206,16 @@ class EdgeSurvey(NamedTuple):
     # row step below that row, row step above it). The rows then land on the
     # well's side, bottom and top vertex readings at once; the stage does not
     # cover the same distance per step everywhere, so one step cannot.
+    # An optional fourth number is the camera Y a row gains per column to the
+    # right, for a well whose left and right vertices were read at different Y
+    # (the X motor does not run exactly along the rows).
     well_rows: dict = {}
+    # well -> (camera X of one tile column near the well's middle, column
+    # step to its left, column step to its right): the same for columns, so
+    # that tiles sit on the left, right, top and bottom vertex readings of
+    # that well. The outline still comes from the rims; the tile grid of such
+    # a well does not have to pass through the outline's center.
+    well_cols: dict = {}
 
 
 EDGE_SURVEYS = {
@@ -434,7 +443,27 @@ EDGE_SURVEYS[19] = EDGE_SURVEYS[18]._replace(
                     "top_middle": 184, "top_left": 185},
     well_rows={"bottom_left": (1187, 183, 179), "top_left": (5152, 183, 171),
                "top_middle": (5121, 183, 175), "top_right": (5089, 183, 172)})
-EDGE_SURVEY_REVISION = 19
+# Second fine-tune of 2026-12-14: six more vertex readings, and R's rule that
+# each well follows its own vertices (centers and agreement between wells do
+# not matter; the motors are not square). Every well with own readings now
+# has its tile columns and rows set directly from its vertices.
+EDGE_SURVEYS[20] = EDGE_SURVEYS[19]._replace(
+    well_rims=({
+        "bottom_middle": {"top": (5075, 2813), "left": (3557, 1164), "right": (6873, 1164)},
+        "bottom_right": {"left": (7575, 1137), "top": (9168, 2753)},
+        "top_right": {"top": (9032, 6638), "left": (7379, 5089), "bottom": (9209, 3412)},
+        "top_middle": {"left": (3323, 5135), "right": (6785, 5108), "top": (4979, 6698), "bottom": (5150, 3472)},
+        "top_left": {"bottom": (1185, 3505), "right": (2720, 5179)},
+    }, 0.1),
+    well_columns={}, well_col_steps={},
+    well_cols={"bottom_middle": (5075, 190, 180),   # 3555 ... 5075 ... 6875
+               "bottom_right": (9168, 177, 177),    # 7575 ... 9168
+               "top_right": (9032, 184, 177),       # 7376 ... 9032, 9209
+               "top_middle": (4979, 184, 181),      # 3323 ... 4979 ... 6789
+               "top_left": (992, 192, 192)},        # 1184 ... 2720
+    well_rows={"bottom_left": (1187, 183, 179), "top_left": (5179, 186, 168),
+               "top_middle": (5122, 183, 175, -1.5), "top_right": (5089, 186, 172)})
+EDGE_SURVEY_REVISION = 20
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -641,7 +670,7 @@ def well_row_step(well, radius, step_y, *, upper_survey=None, plate=PLATE):
             return step_y
         if well in plate.survey.well_rows:
             # The larger of its two steps is the height of a stitched cell.
-            return max(plate.survey.well_rows[well][1:])
+            return max(plate.survey.well_rows[well][1:3])
         distance = plate.top_row_distance - plate.fit["half_height"] + plate.ellipses[well].vertical[1]
     elif well in upper_survey:
         # Earlier surveys: the center Y is the rounded midpoint of top and bottom.
@@ -658,15 +687,38 @@ def well_row_offset(well, k, row_step, center_y, *, plate=PLATE, surveyed=True):
     rows = plate.survey.well_rows.get(well) if surveyed else None
     if not rows:
         return k * row_step
-    anchor, below, above = rows
+    anchor, below, above = rows[:3]
     return anchor - center_y + k * (above if k > 0 else below)
+
+
+def well_row_tilt(well, *, plate=PLATE, surveyed=True):
+    """Camera Y a tile row of this well gains per column to the right."""
+    rows = plate.survey.well_rows.get(well, ()) if surveyed else ()
+    return rows[3] if len(rows) > 3 else 0
 
 
 def well_col_step(well, radius, step_x, *, plate=PLATE):
     """On the surveyed grid, a well may carry its own tile column step."""
     if radius != 1665 or step_x != 187:
         return step_x
+    if well in plate.survey.well_cols:
+        # The larger of its two steps is the width of a stitched cell.
+        return max(plate.survey.well_cols[well][1:])
     return plate.survey.well_col_steps.get(well, step_x)
+
+
+def well_col_offset(well, k, col_step, center_x, *, plate=PLATE, surveyed=True):
+    """Camera X of tile column k (0 = the well's named column) less center_x."""
+    cols = plate.survey.well_cols.get(well) if surveyed else None
+    if not cols:
+        return k * col_step
+    anchor, left, right = cols
+    return anchor - center_x + k * (right if k > 0 else left)
+
+
+def own_grid(well, *, plate=PLATE, surveyed=True):
+    """Whether the well's tile grid is set apart from its outline's center."""
+    return bool(surveyed and well in plate.survey.well_cols)
 
 
 def well_axes(well, radius, *, models=WELL_ELLIPSES):

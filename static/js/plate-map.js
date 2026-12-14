@@ -345,13 +345,15 @@
         flatTiles.forEach(function (tile) {
             if (!(tile.well in lowestRow) || tile.y < lowestRow[tile.well]) lowestRow[tile.well] = tile.y;
             if (!(tile.well in lastColumn) || tile.x > lastColumn[tile.well]) lastColumn[tile.well] = tile.x;
-            (rowsOf[tile.well] = rowsOf[tile.well] || {})[tile.y] = true;
+            // Rows are looked up per column: a well's rows may be slightly tilted.
+            var column = tile.well + "|" + tile.x;
+            (rowsOf[column] = rowsOf[column] || {})[tile.y] = true;
         });
         // A row moved up to the limit-switch margin sits closer than one row
         // step to the row above it; its cells stop where that row's cells begin.
         function cellTop(tile, rowStep) {
             var top = tile.y + rowStep / 2;
-            Object.keys(rowsOf[tile.well] || {}).forEach(function (y) {
+            Object.keys(rowsOf[tile.well + "|" + tile.x] || {}).forEach(function (y) {
                 y = Number(y);
                 if (y > tile.y && y - rowStep / 2 < top) top = y - rowStep / 2;
             });

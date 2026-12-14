@@ -42,8 +42,8 @@ from config import BASE_DIR, IMAGE_DIR, DRIVE_TOKEN_FILE
 from services.br_alignment import align_atlas, registration_frame
 from services.plate_calibration import (
     EDGE_SURVEY_REVISION, FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, FIRST_VISIBLE_ELLIPSES,
-    PLATE_MODELS, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE, tile_intersects_well, well_axes, well_col_step,
-    well_radii, well_row_offset, well_row_step,
+    PLATE_MODELS, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE, tile_intersects_well, well_axes, well_col_offset, well_col_step,
+    well_radii, well_row_offset, well_row_step, well_row_tilt, own_grid,
 )
 from services.stage_navigator import LIMIT_SWITCH_MARGIN, WELL_SHORT_IDS, get_navigator
 
@@ -143,6 +143,12 @@ def build_plate_geometry(
     own_rows = {w: {"plate": plate, "surveyed": r == 1665 and sy == 178}
                 if not upper_survey and w not in old_contours else {"surveyed": False}
                 for w in PLATE_LAYOUT_WELLS}
+    # Tile grids set apart from the well centers may reach one cell further.
+    apart = {w: own_grid(w, **own_rows[w]) for w in PLATE_LAYOUT_WELLS}
+    reach_x = {w: int(max(radii[w][:2]) / col_steps[w] + 0.5) + apart[w] for w in PLATE_LAYOUT_WELLS}
+    reach_y = {w: int(max(radii[w][2:]) / row_steps[w] + 0.5) + apart[w] for w in PLATE_LAYOUT_WELLS}
+    if any(apart.values()):
+        max_kx, max_ky = max(reach_x.values()), max(reach_y.values())
     if legacy:
         bms = {row + "_" + col: [x, y] for row, y in (("top", 4000), ("bottom", 0))
                for col, x in (("left", 0), ("middle", 4000), ("right", 8000))}
@@ -150,6 +156,7 @@ def build_plate_geometry(
         r, sx, sy = 1700, 300, 300
         row_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sy)
         own_rows = dict.fromkeys(PLATE_LAYOUT_WELLS, {"surveyed": False})
+        apart = dict.fromkeys(PLATE_LAYOUT_WELLS, False)
         col_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sx)
         max_kx = max_ky = r // sx
     # Only the current layout leaves out tiles near the limit switches; older
@@ -168,12 +175,15 @@ def build_plate_geometry(
         axes = None if well in old_contours or legacy else well_axes(well, r, models=models)
         row_step = row_steps[well]
         col_step = col_steps[well]
+        tilt = well_row_tilt(well, **own_rows[well])
         cx, cy = int(bms[well][0]), int(bms[well][1])
         cells: list[dict[str, Any]] = []
         captured_count = 0
         clipped_count = 0
 
         for gr in range(grid_rows):
+            if any(apart.values()) and abs(max_ky - gr) > reach_y[well]:
+                continue
             dy = well_row_offset(well, max_ky - gr, row_step, cy, **own_rows[well])
             y = cy + dy
             if lims["min_y"] <= y < lims["min_y"] + margin:
@@ -181,9 +191,20 @@ def build_plate_geometry(
                 # limit-switch margin is taken at the margin.
                 y = lims["min_y"] + margin
                 dy = y - cy
+            row_y = y
             for gc in range(grid_cols):
-                dx = (gc - max_kx) * col_step
+                dx = well_col_offset(well, gc - max_kx, col_step, cx, **own_rows[well])
                 x = cx + dx
+                if any(apart.values()) and abs(gc - max_kx) > reach_x[well]:
+                    continue
+                if apart[well] and lims["min_x"] <= x < lims["min_x"] + margin:
+                    # Same rule as the scan plan for a left column inside the margin.
+                    x = lims["min_x"] + margin
+                    dx = x - cx
+                if tilt and row_y <= lims["max_y"]:
+                    # Same rule as the scan plan for a tilted row.
+                    y = min(row_y + round(tilt * (gc - max_kx)), lims["max_y"])
+                    dy = y - cy
                 inside = dx * dx + dy * dy <= r * r if legacy else tile_intersects_well(dx, dy, radii[well], col_step, row_step, axes)
                 if not inside:
                     continue

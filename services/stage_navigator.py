@@ -63,7 +63,8 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
 _navigator_instance: "StageNavigator | None" = None
 from services.plate_calibration import (
     FRAME, EDGE_SURVEY_REVISION, WELL_ELLIPSES, SURVEY_FOV,
-    well_axes, well_col_step, well_radii, well_row_offset, well_row_step, tile_intersects_well,
+    well_axes, well_col_offset, well_col_step, well_radii, well_row_offset, well_row_step, well_row_tilt, tile_intersects_well,
+    own_grid,
 )
 
 HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
@@ -636,8 +637,11 @@ class StageNavigator:
         axes = well_axes(well, r)
         radii = well_radii(well, r)
         radius_y = max(radii[2:])
-        max_ky = int(math.floor(radius_y / sy + 0.5))
+        # A grid set apart from the center may reach one row or column further.
+        pad = 1 if own_grid(well, surveyed=surveyed) else 0
+        max_ky = int(math.floor(radius_y / sy + 0.5)) + pad
         y_offsets = [well_row_offset(well, k, sy, center_y, surveyed=surveyed) for k in range(-max_ky, max_ky + 1)]
+        tilt = well_row_tilt(well, surveyed=surveyed)
 
         for row_idx, dy in enumerate(y_offsets):
             y = center_y + dy
@@ -649,23 +653,33 @@ class StageNavigator:
             if not (lims["min_y"] + LIMIT_SWITCH_MARGIN <= y <= lims["max_y"]):
                 continue
 
-            x_coords = [
-                center_x + k * sx
-                for k in range(-int(radii[0] / sx + 0.5), int(radii[1] / sx + 0.5) + 1)
-                if lims["min_x"] + LIMIT_SWITCH_MARGIN <= center_x + k * sx <= lims["max_x"]
-                and tile_intersects_well(k * sx, dy, radii, sx, sy, axes)
-            ]
+            x_coords = []
+            for k in range(-int(radii[0] / sx + 0.5) - pad, int(radii[1] / sx + 0.5) + 1 + pad):
+                dx = well_col_offset(well, k, sx, center_x, surveyed=surveyed)
+                x = center_x + dx
+                if pad and lims["min_x"] <= x < lims["min_x"] + LIMIT_SWITCH_MARGIN:
+                    # As for the bottom row: a left column inside the
+                    # limit-switch margin is taken at the margin.
+                    x = lims["min_x"] + LIMIT_SWITCH_MARGIN
+                    dx = x - center_x
+                # A tilted row changes its Y a little from column to column.
+                rise = round(tilt * k)
+                tile_y = min(y + rise, lims["max_y"]) if tilt else y
+                if (lims["min_x"] + LIMIT_SWITCH_MARGIN <= x <= lims["max_x"]
+                        and tile_y >= lims["min_y"] + LIMIT_SWITCH_MARGIN
+                        and tile_intersects_well(dx, tile_y - center_y, radii, sx, sy, axes)):
+                    x_coords.append((x, tile_y))
 
             # Snake / boustrophedon ordering: even rows left->right, odd rows right->left
             if row_idx % 2 == 1:
                 x_coords.reverse()
 
-            for col_idx, x in enumerate(x_coords):
+            for col_idx, (x, tile_y) in enumerate(x_coords):
                 tiles.append({
                     "row": row_idx,
                     "col": col_idx,
                     "x": int(x),
-                    "y": int(y),
+                    "y": int(tile_y),
                 })
 
         return tiles
