@@ -165,6 +165,10 @@ class EdgeSurvey(NamedTuple):
     # (camera center, rim points in the photo as fractions of the frame from
     # its lower-left corner). They widen the left half of that well only.
     left_sightings: dict = {}
+    # A later re-check of a few rims, as (readings, edge_fraction). The plate
+    # is rigid, so the whole fit is slid by the mean offset these show; use it
+    # when the plate or the home position has moved since the full survey.
+    recheck: tuple = ()
 
 
 EDGE_SURVEYS = {
@@ -181,7 +185,7 @@ EDGE_SURVEYS = {
     }, 0.0, frozenset({("top_middle", "left")})),
     # Re-measured with about one fifth of the photo showing the rim.
     # All 16 readings agree with one rigid plate to 12 steps RMS (worst 28).
-    4: EdgeSurvey({
+    4: EdgeSurvey(_FULL_SURVEY := {
         "top_left": {"top": (1471, 6654), "bottom": (1581, 3412), "right": (3154, 5083)},
         "top_middle": {"top": (5360, 6650), "bottom": (5550, 3378),
                        "left": (3727, 5039), "right": (7193, 5048)},
@@ -197,10 +201,18 @@ EDGE_SURVEYS = {
         # origin photo. Its center, top and right rim keep their readings.
         "bottom_left": ((0, 0), ((0.0, 0.34), (0.40, 0.0))),
     }),
+    # 2026-12-13: the bottom-left well was found about 480 steps to the left
+    # and 620 steps higher than in revision 4 (photos with the rim about a
+    # tenth of the frame in from the right and top edges; its mosaic agrees).
+    # Both rims fit the same well size, so the well did not change shape: the
+    # plate sits elsewhere in the stage frame. All six wells slide together.
+    # The origin photo of revision 4 predates this and is not carried over.
+    5: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2773, 1706), "top": (1061, 3352)}}, 0.1)),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 4
+EDGE_SURVEY_REVISION = 5
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -246,9 +258,21 @@ def fit_plate(survey):
     ox, oy, cx, cy, rx, ry, a, b = np.linalg.lstsq(np.array(rows, float), np.array(values), rcond=None)[0]
     # A circle seen through these axes leans by the same shear as the grid.
     shear = (cx * cy + rx * ry) / (math.hypot(cx, rx) * math.hypot(cy, ry))
-    return {"origin": (float(ox), float(oy)), "col_step": (float(cx), float(cy)),
+    # Slide the fit onto the re-checked rims: mean offset along each axis.
+    offsets = ([], [])
+    if survey.recheck:
+        readings, fraction = survey.recheck
+        for well, sides in readings.items():
+            col, row = WELL_GRID[well]
+            for side, reading in sides.items():
+                axis = 1 if side in ("top", "bottom") else 0
+                sign = 1 if side in ("top", "right") else -1
+                fitted = (ox, oy)[axis] + col * (cx, cy)[axis] + row * (rx, ry)[axis] + sign * (a, b)[axis]
+                offsets[axis].append(rim_coordinate(side, reading, fraction) - fitted)
+    shift = tuple(float(sum(v) / len(v)) if v else 0.0 for v in offsets)
+    return {"origin": (float(ox) + shift[0], float(oy) + shift[1]), "col_step": (float(cx), float(cy)),
             "row_step": (float(rx), float(ry)), "half_width": float(a), "half_height": float(b),
-            "shear": float(shear)}
+            "shear": float(shear), "shift": shift}
 
 
 def _plate_ellipse(well, fit):
