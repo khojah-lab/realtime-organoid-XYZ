@@ -312,10 +312,24 @@ EDGE_SURVEYS = {
             "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
             "top_right": {"top": (9032, 6638)},
         }, 0.1), top_row_fraction=0.1, well_columns={"top_right": (9032, 187, "left")}),
+    # Revision 13 plus the top-middle well's own vertices. Its left rim is 40
+    # steps further right and its top rim 10 steps lower than the rigid plate
+    # put them, so that well alone moves by (+40, -10). Its top row of tiles
+    # then lands on Y=6698, inside the travel range (it was at 6708 and left
+    # out), and its center row starts at the left-vertex reading X=3436.
+    14: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
+            "top_right": {"top": (9032, 6638)},
+            "top_middle": {"left": (3436, 5121), "top": (4999, 6700)},
+        }, 0.1), top_row_fraction=0.1, well_columns={"top_right": (9032, 187, "left")}),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 13
+EDGE_SURVEY_REVISION = 14
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
