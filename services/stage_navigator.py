@@ -63,7 +63,7 @@ DEFAULT_WELL_SNAKE_CONFIG: dict[str, tuple[str, str]] = {
 _navigator_instance: "StageNavigator | None" = None
 from services.plate_calibration import (
     FRAME, EDGE_SURVEY_REVISION, WELL_ELLIPSES, SURVEY_FOV,
-    well_axes, well_col_step, well_radii, well_row_step, tile_intersects_well,
+    well_axes, well_col_step, well_radii, well_row_offset, well_row_step, tile_intersects_well,
 )
 
 HOME_TRAVEL_MAX = {"x": 10450, "y": 6700}
@@ -630,13 +630,14 @@ class StageNavigator:
         # Symmetric rows from bottom (center_y - max_ky*sy) to top (center_y + max_ky*sy)
         # so (center_x, center_y) is always included as the central tile.
         well = next((w for w, xy in self.bookmarks.items() if tuple(xy) == (center_x, center_y)), "")
+        surveyed = r == 1665 and sy == 178
         sy = well_row_step(well, r, sy)
         sx = well_col_step(well, r, sx)
         axes = well_axes(well, r)
         radii = well_radii(well, r)
         radius_y = max(radii[2:])
         max_ky = int(math.floor(radius_y / sy + 0.5))
-        y_offsets = [k * sy for k in range(-max_ky, max_ky + 1)]
+        y_offsets = [well_row_offset(well, k, sy, center_y, surveyed=surveyed) for k in range(-max_ky, max_ky + 1)]
 
         for row_idx, dy in enumerate(y_offsets):
             y = center_y + dy

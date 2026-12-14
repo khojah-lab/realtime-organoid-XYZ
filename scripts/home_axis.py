@@ -7,6 +7,10 @@ import time
 from pathlib import Path
 
 
+class HomingStopped(RuntimeError):
+    """The user stopped Home XY; every step taken so far has been counted."""
+
+
 def home_axis(pressed, step, seek_limit, release_limit, sleep=time.sleep, *, pin, release_origin=False):
     """Return (signed travel to the repeatable switch edge, final machine coordinate)."""
     travel = 0
@@ -59,7 +63,10 @@ def home_stage_axis(nav, axis, seek, release, check_stop, *, release_origin=Fals
     from contextlib import ExitStack
     from config import LIMIT_SWITCH_LR, LIMIT_SWITCH_UD
     from hardware import gpio_control as pins, stepper_motors as motors
+    from services.stage_navigator import LIVE_POSITION_EMIT_INTERVAL_SEC
+    from services.telemetry import emit_socket_event
 
+    last_emit = time.monotonic()
     label = axis.upper()
     pin = LIMIT_SWITCH_LR if axis == "x" else LIMIT_SWITCH_UD
     with ExitStack() as stack:
@@ -79,6 +86,12 @@ def home_stage_axis(nav, axis, seek, release, check_stop, *, release_origin=Fals
             direction = motor_direction(axis, sign, motors.stepper)
             motor.onestep(direction=direction, style=motors.stepper.SINGLE)
             nav.pos[axis] += sign
+            # Show the move on the map while homing, as ordinary moves do.
+            nonlocal last_emit
+            now = time.monotonic()
+            if now - last_emit >= LIVE_POSITION_EMIT_INTERVAL_SEC:
+                emit_socket_event("nav_state", nav.get_public_state())
+                last_emit = now
 
         reference = nav.state_path.with_name(f"home_{axis}.json")
         reference.unlink(missing_ok=True)
@@ -87,6 +100,9 @@ def home_stage_axis(nav, axis, seek, release, check_stop, *, release_origin=Fals
         nav.save_state()
         try:
             edge, final_position = home_axis(pressed, step, seek, release, pin=pin, release_origin=release_origin)
+        except HomingStopped:
+            # A requested stop loses no steps: the counted position stands.
+            raise
         except BaseException:
             nav.state["position_uncertain"] = True
             raise
@@ -139,18 +155,31 @@ def load_homing_travel(path):
 def home_xy(nav, cancel, move=home_stage_axis):
     def check_stop():
         if cancel.is_set():
-            raise RuntimeError("Home XY stopped.")
+            raise HomingStopped("Home XY stopped.")
 
     with nav._lock:
         limits = load_homing_travel(nav.state_path.with_name("homing_travel.json"))
+        was_uncertain = bool(nav.state.get("position_uncertain"))
+        # Uncertain while homing, so a crash or power loss mid-way is noticed.
         nav.state["position_uncertain"] = True
         nav.save_state()
-        for axis in ("x", "y"):
+        try:
+            for axis in ("x", "y"):
+                check_stop()
+                max_to_switch, max_off_switch = limits[axis]
+                move(nav, axis, max_to_switch, max_off_switch, check_stop, release_origin=True)
+                # This axis now rests on its switch's release point: that is 0,
+                # whatever happens to the other axis.
+                nav.pos[axis] = 0
+                nav.state.setdefault("home_offset", {"x": 0, "y": 0})[axis] = 0
+                nav.save_state()
             check_stop()
-            max_to_switch, max_off_switch = limits[axis]
-            move(nav, axis, max_to_switch, max_off_switch, check_stop, release_origin=True)
-        check_stop()
-        nav.pos.update(x=0, y=0)
+        except HomingStopped:
+            # Stopped on request: steps were counted all the way, so the
+            # position is as trustworthy as it was before homing began.
+            nav.state["position_uncertain"] = was_uncertain
+            nav.save_state()
+            raise
         nav.state["needs_home_xy"] = False
         nav.state["home_offset"] = {"x": 0, "y": 0}
         nav.state["position_uncertain"] = False

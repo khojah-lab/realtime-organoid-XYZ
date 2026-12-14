@@ -41,7 +41,21 @@ class HomeXYTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             home_xy(self.nav, self.cancel, move)
         move.assert_called_once()
+        # A requested stop keeps the counted position: no new warning, and the
+        # axis that finished homing is already at 0.
+        self.assertFalse(self.nav.state["position_uncertain"])
+        self.assertEqual(self.nav.pos, {"x": 0, "y": 1199, "z": 9})
+        self.assertNotIn("needs_home_xy", self.nav.state)
+
+    def test_stop_keeps_an_earlier_warning(self):
+        self.nav.state["position_uncertain"] = True
+        self.cancel.set()
+        move = Mock()
+        with self.assertRaises(RuntimeError):
+            home_xy(self.nav, self.cancel, move)
+        move.assert_not_called()
         self.assertTrue(self.nav.state["position_uncertain"])
+        self.assertEqual(self.nav.pos, {"x": -45, "y": 1199, "z": 9})
 
     def test_x_failure(self):
         move = Mock(side_effect=RuntimeError("switch missing"))
@@ -49,6 +63,7 @@ class HomeXYTests(unittest.TestCase):
             home_xy(self.nav, self.cancel, move)
         move.assert_called_once()
         self.assertTrue(self.nav.state["position_uncertain"])
+        self.assertEqual(self.nav.pos, {"x": -45, "y": 1199, "z": 9})
 
     def test_missing_calibration(self):
         self.profile.unlink()

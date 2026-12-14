@@ -43,7 +43,7 @@ from services.br_alignment import align_atlas, registration_frame
 from services.plate_calibration import (
     EDGE_SURVEY_REVISION, FRAME, FIRST_UPPER_SURVEY, FIRST_SURVEY_ELLIPSES, FIRST_VISIBLE_ELLIPSES,
     PLATE_MODELS, PREVIOUS_CENTERS, UPPER_FIRST_VISIBLE, tile_intersects_well, well_axes, well_col_step,
-    well_radii, well_row_step,
+    well_radii, well_row_offset, well_row_step,
 )
 from services.stage_navigator import LIMIT_SWITCH_MARGIN, WELL_SHORT_IDS, get_navigator
 
@@ -139,12 +139,17 @@ def build_plate_geometry(
     row_steps = {w: sy if w in old_contours else well_row_step(w, r, sy, **row_kwargs)
                  for w in PLATE_LAYOUT_WELLS}
     max_ky = max(int(max(radii[w][2:]) / row_steps[w] + 0.5) for w in PLATE_LAYOUT_WELLS)
+    # Only fitted plates on the surveyed grid give a well its own row positions.
+    own_rows = {w: {"plate": plate, "surveyed": r == 1665 and sy == 178}
+                if not upper_survey and w not in old_contours else {"surveyed": False}
+                for w in PLATE_LAYOUT_WELLS}
     if legacy:
         bms = {row + "_" + col: [x, y] for row, y in (("top", 4000), ("bottom", 0))
                for col, x in (("left", 0), ("middle", 4000), ("right", 8000))}
         lims = dict(min_x=0, max_x=9300, min_y=-1200, max_y=6500)
         r, sx, sy = 1700, 300, 300
         row_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sy)
+        own_rows = dict.fromkeys(PLATE_LAYOUT_WELLS, {"surveyed": False})
         col_steps = dict.fromkeys(PLATE_LAYOUT_WELLS, sx)
         max_kx = max_ky = r // sx
     # Only the current layout leaves out tiles near the limit switches; older
@@ -169,7 +174,7 @@ def build_plate_geometry(
         clipped_count = 0
 
         for gr in range(grid_rows):
-            dy = (max_ky - gr) * row_step
+            dy = well_row_offset(well, max_ky - gr, row_step, cy, **own_rows[well])
             y = cy + dy
             if lims["min_y"] <= y < lims["min_y"] + margin:
                 # Same rule as the scan plan: a bottom row inside the

@@ -429,7 +429,16 @@
         Object.keys(bookmarks).forEach(function (name) {
             var coords = bookmarks[name];
             if (Array.isArray(coords) && coords.length >= 2) {
-                centerKeys[coords[0] + "," + coords[1]] = true;
+                // A well's rows need not pass through its center: mark the
+                // tile of that well that is closest to it.
+                var nearest = null, nearestD = Infinity;
+                flatTiles.forEach(function (tile) {
+                    if (tile.well !== name) return;
+                    var d = Math.abs(tile.x - coords[0]) + Math.abs(tile.y - coords[1]);
+                    if (d < nearestD) { nearestD = d; nearest = tile; }
+                });
+                if (nearest && nearestD < 200) centerKeys[nearest.x + "," + nearest.y] = true;
+                else centerKeys[coords[0] + "," + coords[1]] = true;
             }
         });
 

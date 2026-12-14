@@ -191,6 +191,8 @@ class EdgeSurvey(NamedTuple):
     # well -> (camera X, column step, "left" or "right"): slide that well by
     # less than one step so a tile column sits at this camera X, holding the
     # named rim where it is (the well gets narrower or wider by the slide).
+    # "both" holds both rims, so the two halves differ in width. A fourth
+    # item "center" makes that column the well's center column.
     well_columns: dict = {}
     # well -> tile column step for that well alone, where two of its vertices
     # must both carry a tile and are not a whole number of default steps apart.
@@ -200,6 +202,11 @@ class EdgeSurvey(NamedTuple):
     # enough, holding its bottom rim, for the row to fit. Only for wells whose
     # top rim is out of reach and so cannot be read.
     top_row_within: dict = {}
+    # well -> (camera Y of the tile row through its left/right vertices,
+    # row step below that row, row step above it). The rows then land on the
+    # well's side, bottom and top vertex readings at once; the stage does not
+    # cover the same distance per step everywhere, so one step cannot.
+    well_rows: dict = {}
 
 
 EDGE_SURVEYS = {
@@ -407,7 +414,27 @@ EDGE_SURVEYS = {
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 18
+# Fine-tune of 2026-12-14 with eight new vertex readings (10% of the photo
+# beyond the rim). Bottom-left top row; bottom-middle left; bottom-right top
+# column; top-left right; top-middle left and right rows; top-right left and
+# bottom. Vertices without a new reading keep their tiles.
+EDGE_SURVEYS[19] = EDGE_SURVEYS[18]._replace(
+    well_rims=({
+        "bottom_middle": {"top": (5075, 2813), "left": (3557, 1164), "right": (6828, 1209)},
+        "bottom_right": {"left": (7575, 1137), "top": (9168, 2753)},
+        "top_right": {"top": (9032, 6638), "left": (7439, 5089), "bottom": (9102, 3442)},
+        "top_middle": {"left": (3323, 5135), "right": (6635, 5106), "top": (4979, 6698), "bottom": (5150, 3472)},
+        "top_left": {"bottom": (1157, 3502), "right": (2640, 5152)},
+    }, 0.1),
+    top_row_within={},
+    well_columns={"bottom_middle": (3557, 182, "left"), "bottom_right": (9168, 177, "both", "center"),
+                  "top_right": (9032, 177, "left", "center"), "top_middle": (4979, 184, "left"),
+                  "top_left": (2640, 185, "right")},
+    well_col_steps={"bottom_middle": 182, "bottom_right": 177, "top_right": 177,
+                    "top_middle": 184, "top_left": 185},
+    well_rows={"bottom_left": (1187, 183, 179), "top_left": (5152, 183, 171),
+               "top_middle": (5121, 183, 175), "top_right": (5089, 183, 172)})
+EDGE_SURVEY_REVISION = 19
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -542,12 +569,21 @@ def _own_rims(ellipse, sides, fraction):
                             horizontal=(width * math.sqrt(1 - lean * lean), 0.0), vertical=(lean * width, vy))
 
 
-def _slide_columns(ellipse, camera_x, step, held):
-    """Slide one well in X so a tile column sits at camera_x, holding one rim."""
+def _slide_columns(ellipse, camera_x, step, held, centered=False):
+    """Slide one well in X so a tile column sits at camera_x, holding one rim.
+
+    centered puts the well's center column itself at camera_x (a top or
+    bottom vertex), however far that is."""
     (cx, cy), (vx, vy) = ellipse.center, ellipse.vertical
     width = math.hypot(ellipse.horizontal[0], vx)
     lean = vx / width
-    slide = (camera_x - cx + step / 2) % step - step / 2
+    slide = camera_x - cx if centered else (camera_x - cx + step / 2) % step - step / 2
+    if held == "both":
+        # Neither rim moves: the two halves take up the slide between them.
+        left, right = width + slide, width - slide
+        return ellipse._replace(center=(round(cx + slide), cy),
+                                horizontal=(math.sqrt(right * right - vx * vx), 0.0),
+                                left_width=math.sqrt(left * left - vx * vx))
     width += slide if held == "left" else -slide
     return ellipse._replace(center=(round(cx + slide), cy),
                             horizontal=(width * math.sqrt(1 - lean * lean), 0.0), vertical=(lean * width, vy))
@@ -581,8 +617,8 @@ def _plate_model(survey):
             ellipses[well] = _own_rims(ellipses[well], sides, fraction)
     for well, limit in survey.top_row_within.items():
         ellipses[well] = _fit_top_row(ellipses[well], limit, rim_offset(1, survey.top_row_fraction))
-    for well, (camera_x, step, held) in survey.well_columns.items():
-        ellipses[well] = _slide_columns(ellipses[well], camera_x, step, held)
+    for well, (camera_x, step, held, *centered) in survey.well_columns.items():
+        ellipses[well] = _slide_columns(ellipses[well], camera_x, step, held, bool(centered))
     return PlateModel(survey, fit, ellipses)
 
 
@@ -603,6 +639,9 @@ def well_row_step(well, radius, step_y, *, upper_survey=None, plate=PLATE):
         # Fitted plate: wells share one height unless a well has its own rims.
         if well not in plate.ellipses:
             return step_y
+        if well in plate.survey.well_rows:
+            # The larger of its two steps is the height of a stitched cell.
+            return max(plate.survey.well_rows[well][1:])
         distance = plate.top_row_distance - plate.fit["half_height"] + plate.ellipses[well].vertical[1]
     elif well in upper_survey:
         # Earlier surveys: the center Y is the rounded midpoint of top and bottom.
@@ -612,6 +651,15 @@ def well_row_step(well, radius, step_y, *, upper_survey=None, plate=PLATE):
         return step_y
     rows = round(distance / step_y)
     return round(distance / rows)
+
+
+def well_row_offset(well, k, row_step, center_y, *, plate=PLATE, surveyed=True):
+    """Camera Y of tile row k (0 = the row through the side vertices) less center_y."""
+    rows = plate.survey.well_rows.get(well) if surveyed else None
+    if not rows:
+        return k * row_step
+    anchor, below, above = rows
+    return anchor - center_y + k * (above if k > 0 else below)
 
 
 def well_col_step(well, radius, step_x, *, plate=PLATE):

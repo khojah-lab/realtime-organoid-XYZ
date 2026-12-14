@@ -492,9 +492,18 @@
                 var parts = btn.dataset.expNudge.split(",");
                 var nx = state.coord.x + parseInt(parts[0], 10) * sx;
                 var ny = state.coord.y + parseInt(parts[1], 10) * sy;
-                var hit = getCellsByGrid(state.well).find(function (c) {
+                var cells = getCellsByGrid(state.well);
+                var hit = cells.find(function (c) {
                     return c.status === "captured" && c.x === nx && c.y === ny;
                 });
+                if (!hit) {
+                    // Rows of a well need not be evenly spaced: step by grid position.
+                    var here = cells.find(function (c) { return c.x === state.coord.x && c.y === state.coord.y; });
+                    hit = here && cells.find(function (c) {
+                        return c.status === "captured" && c.gc === here.gc + parseInt(parts[0], 10) &&
+                            c.gr === here.gr - parseInt(parts[1], 10);
+                    });
+                }
                 if (hit) {
                     state.coord = { x: hit.x, y: hit.y };
                     if (coordSel) coordSel.value = hit.x + "," + hit.y;
