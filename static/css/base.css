@@ -69,7 +69,8 @@ body {
 }
 
 .bottom-tab-hint,
-.map-height-hint {
+.map-height-hint,
+.bead-date-hint {
     font-size: 13px;
     font-weight: 600;
     color: #c62828;
