@@ -51,12 +51,9 @@
 
     <a id="developers-link" href="{{ url_for('main.developers') }}">Developers</a>
 
-    <!-- Top info row: feature slides link + demo password -->
+    <!-- Top info row: feature slides link -->
     <div id="top-info-row">
         <a id="feature-slides-link" href="https://docs.google.com/presentation/d/198K8cvpKjqmnlmqhM7ODjkEBJROuSlkKQqPK8iA_azA/edit?slide=id.h51a2162cbc6f4364_0_82#slide=id.h51a2162cbc6f4364_0_82" target="_blank" rel="noopener noreferrer">Feature guide (slides)</a>
-        <!-- DEMO ONLY: remove after demo show (start) -->
-        <span id="demo-password-note">Demo login password: <code>khojahlabYIPPEE!</code></span>
-        <!-- DEMO ONLY: remove after demo show (end) -->
     </div>
     <style>
         #top-info-row {
@@ -66,10 +63,7 @@
             font-family: sans-serif; font-size: 13px; color: #333;
         }
         #feature-slides-link { color: #1565c0; font-weight: 600; }
-        /* DEMO ONLY: remove after demo show (start) */
-        #demo-password-note { padding: 2px 10px; background: #fff8e1; border: 1px solid #f0c36d; border-radius: 999px; color: #6d4c00; }
-        #demo-password-note code { background: none; color: inherit; padding: 0; font-weight: 700; }
-        /* DEMO ONLY: remove after demo show (end) */
+        #feature-slides-link:focus { outline-offset: 2px; }
     </style>
 
     <!-- ═══════════════════════════════════
