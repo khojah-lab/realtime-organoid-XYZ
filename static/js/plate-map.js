@@ -328,9 +328,11 @@
 
         // Lowest planned row of each well: below its photos nothing is scanned.
         var lowestRow = {};
+        var lastColumn = {};
         var rowsOf = {};
         flatTiles.forEach(function (tile) {
             if (!(tile.well in lowestRow) || tile.y < lowestRow[tile.well]) lowestRow[tile.well] = tile.y;
+            if (!(tile.well in lastColumn) || tile.x > lastColumn[tile.well]) lastColumn[tile.well] = tile.x;
             (rowsOf[tile.well] = rowsOf[tile.well] || {})[tile.y] = true;
         });
         // A row moved up to the limit-switch margin sits closer than one row
@@ -353,6 +355,10 @@
             // The dark area never rises above the travel limit.
             var seenMinY = name in lowestRow
                 ? Math.max(seen.min_y, Math.min(travel.min_y, lowestRow[name] - fovHeight / 2)) : seen.min_y;
+            // Same on the right: no blank strip between the last column of
+            // tiles and the dark area, which stays outside the travel limit.
+            var seenMaxX = name in lastColumn
+                ? Math.min(seen.max_x, Math.max(travel.max_x, lastColumn[name] + fovWidth / 2)) : seen.max_x;
             shapes[name] = shape;
             var d = shape.outline(144).map(function (p, i) {
                 return (i ? "L" : "M") + toSvgX(p[0]).toFixed(2) + " " + toSvgY(p[1]).toFixed(2);
@@ -373,7 +379,7 @@
             // Light area: the part of the well that photos taken inside the travel range can show.
             clipped.appendChild(svgEl("rect", {
                 x: toSvgX(seen.min_x), y: toSvgY(seen.max_y),
-                width: toSvgX(seen.max_x) - toSvgX(seen.min_x), height: toSvgY(seenMinY) - toSvgY(seen.max_y),
+                width: toSvgX(seenMaxX) - toSvgX(seen.min_x), height: toSvgY(seenMinY) - toSvgY(seen.max_y),
                 fill: "#f4f8fd", "clip-path": "url(#" + wellClipId + ")",
                 "pointer-events": "none"
             }));
