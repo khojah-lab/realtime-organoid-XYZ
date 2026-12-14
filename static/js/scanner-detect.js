@@ -114,7 +114,7 @@ $("#scannowbtn").click(function() {
 
 $("#modal-yes").click(function() {
     $("#position-modal-overlay").removeClass("active");
-    $.post("/scan_now", {well: $("#once-well").val()});
+    $.post("/scan_now");
 });
 
 $("#modal-no").click(function() {
