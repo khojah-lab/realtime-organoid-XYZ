@@ -179,6 +179,12 @@ class EdgeSurvey(NamedTuple):
     # step so that a tile column of that well sits at this camera X. The
     # half-width changes by the same amount, so the right rims do not move.
     column_at: tuple = ()
+    # (readings, edge_fraction) for single wells, applied last and to those
+    # wells only. Left and right readings together set that well's own center
+    # X and half-width; one of them, or a top/bottom reading, slides the well
+    # along that axis. Use it where a well's vertices are off the rigid plate
+    # by more than the motors repeat.
+    well_rims: tuple = ()
 
 
 EDGE_SURVEYS = {
@@ -242,10 +248,19 @@ EDGE_SURVEYS = {
         {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
         {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
         column_at=("bottom_left", 2855, 187)),
+    # Revision 8 plus the bottom-middle well's own vertices. Its left and top
+    # rims agree with the rigid plate to 5 steps, but its right rim is 70
+    # steps short, so that well alone becomes 35 steps narrower and moves 35
+    # steps left. The bottom-left well and the origin are as in revision 8.
+    9: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=(
+        {"bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)}}, 0.1)),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 8
+EDGE_SURVEY_REVISION = 9
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -357,11 +372,37 @@ class PlateModel(NamedTuple):
         return self.fit["half_height"] - rim_offset(1, self.survey.edge_fraction)
 
 
+def _own_rims(ellipse, sides, fraction):
+    """Move or resize one well so its rims pass through its own readings."""
+    (cx, cy), (vx, vy) = ellipse.center, ellipse.vertical
+    width = math.hypot(ellipse.horizontal[0], vx)
+    lean = vx / width
+    rim = {side: rim_coordinate(side, reading, fraction) for side, reading in sides.items()}
+    if "left" in rim and "right" in rim:
+        cx, width = (rim["left"] + rim["right"]) / 2, (rim["right"] - rim["left"]) / 2
+    elif "right" in rim:
+        cx = rim["right"] - width
+    elif "left" in rim:
+        cx = rim["left"] + width
+    if "top" in rim and "bottom" in rim:
+        cy, vy = (rim["bottom"] + rim["top"]) / 2, (rim["top"] - rim["bottom"]) / 2
+    elif "top" in rim:
+        cy = rim["top"] - vy
+    elif "bottom" in rim:
+        cy = rim["bottom"] + vy
+    return ellipse._replace(center=(round(cx), round(cy)),
+                            horizontal=(width * math.sqrt(1 - lean * lean), 0.0), vertical=(lean * width, vy))
+
+
 def _plate_model(survey):
     fit = fit_plate(survey)
     ellipses = {well: _plate_ellipse(well, fit) for well in WELL_GRID}
     for well, (camera, points) in survey.left_sightings.items():
         ellipses[well] = ellipses[well]._replace(left_width=_left_width(ellipses[well], camera, points))
+    if survey.well_rims:
+        readings, fraction = survey.well_rims
+        for well, sides in readings.items():
+            ellipses[well] = _own_rims(ellipses[well], sides, fraction)
     return PlateModel(survey, fit, ellipses)
 
 

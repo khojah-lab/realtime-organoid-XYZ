@@ -242,6 +242,9 @@ class SixWellAutoscanTests(unittest.TestCase):
                     # Against the slid full survey the wells are 14 steps narrower
                     # (56 wider, less the 70-step column slide) and 44 steps taller.
                     error -= {"top": 44, "bottom": -44, "right": -14, "left": 14}[side]
+                    if well == "bottom_middle":
+                        # Its own vertices: 35 steps left and narrower, 5 steps up.
+                        error -= {"top": 5, "right": -70, "left": 0}[side]
                     with self.subTest(well=well, side=side):
                         self.assertLess(abs(error), 30)
                     errors.append(error)
@@ -249,6 +252,10 @@ class SixWellAutoscanTests(unittest.TestCase):
                 # where the slid plate still leaves that row inside the travel range.
                 tiles = nav.plan_multi_well_circular_scan(wells=[well])["wells"][0]["tiles"]
                 x, y = readings["top"][0] + shift[0], readings["top"][1] + shift[1] + 44
+                if well == "bottom_middle":
+                    own, own_fraction = PLATE.survey.well_rims
+                    for side, reading in own[well].items():
+                        self.assertLess(abs(rim[side] - rim_coordinate(side, reading, own_fraction)), 1)
                 if y + 30 <= 6700:
                     self.assertTrue(any(abs(t["x"] - x) <= 110 and abs(t["y"] - y) <= 30 for t in tiles))
                 self.assertTrue(all(0 <= t["x"] <= 10450 and 0 <= t["y"] <= 6700 for t in tiles))
@@ -321,13 +328,13 @@ class SixWellAutoscanTests(unittest.TestCase):
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 1562)
+            self.assertEqual(plan["total_tiles"], 1558)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
                     "bl": 238,
-                    "bm": 273,
+                    "bm": 269,
                     "br": 224,
                     "tl": 248,
                     "tm": 300,
@@ -352,7 +359,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 308178)
+            self.assertEqual(total_steps, 307696)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -644,7 +651,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 1562)
+        self.assertEqual(payload["total_tiles"], 1558)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)
