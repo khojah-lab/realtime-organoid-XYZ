@@ -260,6 +260,8 @@ class SixWellAutoscanTests(unittest.TestCase):
                     own, own_fraction = PLATE.survey.well_rims
                     for side, reading in own[well].items():
                         self.assertLess(abs(rim[side] - rim_coordinate(side, reading, own_fraction)), 1)
+                    # The top row of tiles sits at the re-read top vertex.
+                    self.assertLess(abs(max(t["y"] for t in tiles) - own[well]["top"][1]), 3)
                 if y + 30 <= 6700:
                     self.assertTrue(any(abs(t["x"] - x) <= 110 and abs(t["y"] - y) <= 30 for t in tiles))
                 self.assertTrue(all(0 <= t["x"] <= 10450 and 0 <= t["y"] <= 6700 for t in tiles))
@@ -332,17 +334,17 @@ class SixWellAutoscanTests(unittest.TestCase):
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 1558)
+            self.assertEqual(plan["total_tiles"], 1580)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
                 {
-                    "bl": 238,
-                    "bm": 269,
-                    "br": 224,
-                    "tl": 248,
-                    "tm": 300,
-                    "tr": 279,
+                    "bl": 240,
+                    "bm": 270,
+                    "br": 226,
+                    "tl": 250,
+                    "tm": 303,
+                    "tr": 291,
                 },
             )
 
@@ -363,7 +365,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 307696)
+            self.assertEqual(total_steps, 309454)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -655,7 +657,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 1558)
+        self.assertEqual(payload["total_tiles"], 1580)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)

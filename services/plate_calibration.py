@@ -185,6 +185,9 @@ class EdgeSurvey(NamedTuple):
     # along that axis. Use it where a well's vertices are off the rigid plate
     # by more than the motors repeat.
     well_rims: tuple = ()
+    # Share of the photo beyond the rim that the top row of tiles should
+    # show; None means edge_fraction, the view of the full survey.
+    top_row_fraction: float | None = None
 
 
 EDGE_SURVEYS = {
@@ -267,10 +270,22 @@ EDGE_SURVEYS = {
             "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
             "bottom_right": {"left": (7575, 1137), "top": (9188, 2755)},
         }, 0.1)),
+    # Revision 10 with the top row of tiles placed where the re-read top
+    # vertices were taken (a tenth of the photo beyond the rim) instead of
+    # where the full survey was (a fifth). Outlines and centers are unchanged;
+    # the row step goes from 186 to 183, and the top rows land within 2 steps
+    # of the readings: Y=2834 bottom-left, 2811 bottom-middle, 2753 bottom-right.
+    11: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
+        }, 0.1), top_row_fraction=0.1),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 10
+EDGE_SURVEY_REVISION = 11
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -379,7 +394,8 @@ class PlateModel(NamedTuple):
     @property
     def top_row_distance(self):
         """Center to the camera Y that shows the top rim as the survey readings do."""
-        return self.fit["half_height"] - rim_offset(1, self.survey.edge_fraction)
+        fraction = self.survey.top_row_fraction
+        return self.fit["half_height"] - rim_offset(1, self.survey.edge_fraction if fraction is None else fraction)
 
 
 def _own_rims(ellipse, sides, fraction):
