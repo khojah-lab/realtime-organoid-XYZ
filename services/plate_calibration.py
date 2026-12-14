@@ -219,10 +219,14 @@ EDGE_SURVEYS = {
     # lower-left corner only).
     6: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
         {"bottom_left": {"right": (2773, 1706), "top": (1061, 3352)}}, 0.1, (0, 524))),
+    # Fine adjustment after homing again: the bottom-left right and top
+    # vertices re-read on the revision 6 map (26 steps right, 36 steps down).
+    7: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1)),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 6
+EDGE_SURVEY_REVISION = 7
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
