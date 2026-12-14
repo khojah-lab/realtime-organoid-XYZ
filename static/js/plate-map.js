@@ -155,14 +155,25 @@
         return 2000;
     }
 
+    // The stage flags its position as unconfirmed after an interrupted move
+    // or Home XY, and keeps the flag until Home XY (or a Sync) succeeds.
+    var UNCERTAIN_HINT = "Position not confirmed: a move or Home XY was interrupted, " +
+        "so these coordinates may be off. Run Home XY (or Sync to a well) to clear this.";
+
+    function showCamReadout(readout, cam, isUncertain) {
+        readout.textContent =
+            "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ", " + fmtSigned(cam.z) + ")" +
+            (isUncertain ? " ⚠ unconfirmed" : "");
+        readout.classList.toggle("is-uncertain", !!isUncertain);
+        if (isUncertain) readout.setAttribute("title", UNCERTAIN_HINT);
+        else readout.removeAttribute("title");
+    }
+
     function renderLegend(cam, isUncertain) {
         var readout = document.getElementById("plate-map-cam-readout");
         var legend = document.getElementById("plate-map-legend-items");
         if (readout) {
-            readout.textContent =
-                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ", " + fmtSigned(cam.z) + ")" +
-                (isUncertain ? " ⚠" : "");
-            readout.classList.toggle("is-uncertain", !!isUncertain);
+            showCamReadout(readout, cam, isUncertain);
         }
         if (!legend) return;
 
@@ -176,7 +187,8 @@
             var camSwatchClass = isUncertain ? "pm-swatch pm-swatch-cam is-uncertain" : "pm-swatch pm-swatch-cam";
             legend.innerHTML =
                 '<span class="pm-leg-item"><span class="' + camSwatchClass + '"></span>Camera view' +
-                (isUncertain ? " (Uncertain)" : "") + '</span>' +
+                (isUncertain ? ' <span class="pm-leg-uncertain" title="' + UNCERTAIN_HINT +
+                    '">(position unconfirmed · run Home XY)</span>' : "") + '</span>' +
                 '<span class="pm-leg-item"><span class="pm-swatch pm-swatch-center"></span>Well center</span>' +
                 '<span class="pm-leg-item"><span class="pm-dot pm-dot-origin"></span>Origin (0,0)</span>' +
                 '<span class="pm-leg-item pm-leg-hint">Hover: camera field · Click: fill XY</span>';
@@ -607,17 +619,8 @@
         camG.appendChild(pulseEl);
         camG.appendChild(viewEl);
         camG.appendChild(dotEl);
-        if (isUncertain) {
-            var warnAnchor = cx > ox + drawW - 80 ? "end" : "start";
-            var warnDx = warnAnchor === "end" ? -10 : 10;
-            warnEl = svgEl("text", {
-                x: cx + warnDx,
-                y: Math.max(oy + 12, cy - 8),
-                "text-anchor": warnAnchor,
-                class: "pm-uncertain-label",
-            }, "⚠ Uncertain");
-            camG.appendChild(warnEl);
-        }
+        // An unconfirmed position only changes the marker's color and outline;
+        // the reason is spelled out in the legend and the readout, off the map.
         svg.appendChild(camG);
 
         liveSvgRefs = {
@@ -748,10 +751,7 @@
 
         var readout = document.getElementById("plate-map-cam-readout");
         if (readout) {
-            readout.textContent =
-                "Cam: (" + fmtSigned(cam.x) + ", " + fmtSigned(cam.y) + ", " + fmtSigned(cam.z) + ")" +
-                (isUncertain ? " ⚠" : "");
-            readout.classList.toggle("is-uncertain", !!isUncertain);
+            showCamReadout(readout, cam, isUncertain);
         }
         return true;
     }

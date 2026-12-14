@@ -483,6 +483,12 @@
 
 #plate-map-cam-readout.is-uncertain {
     color: #e65100;
+    cursor: help;
+}
+
+.pm-leg-uncertain {
+    color: #e65100;
+    cursor: help;
 }
 
 #nav-bookmark-grid {
