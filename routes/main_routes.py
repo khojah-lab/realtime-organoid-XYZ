@@ -37,9 +37,11 @@ def index():
     return render_template("main.html")
 
 
-# Shown on /developers, in this order.
+# Shown on /developers, in this order. A link with an empty URL is not shown.
 DEVELOPERS = (
-    {"name": "Ricki Rui Chen", "email": "ruc018@ucsd.edu"},
+    {"name": "Ricki Rui Chen", "email": "ruc018@ucsd.edu",
+     "links": (("LinkedIn", "https://www.linkedin.com/in/rui-ricki-chen08052006/"),
+               ("Google Scholar", "https://scholar.google.com/citations?user=Fqomg7gAAAAJ&hl=en"))},
     {"name": "Eric Gan",       "email": "ergan@ucsd.edu"},
     {"name": "Nicolas Toon",   "email": "nitoon@ucsd.edu"},
     {"name": "Amy Zhao",       "email": "amz004@ucsd.edu"},
