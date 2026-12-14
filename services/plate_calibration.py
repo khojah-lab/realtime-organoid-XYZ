@@ -171,6 +171,14 @@ class EdgeSurvey(NamedTuple):
     # or the home position has moved since the full survey. counter_error is
     # how far the position counter read too high when the readings were taken.
     recheck: tuple = ()
+    # Rim readings taken after the re-check, as (readings, edge_fraction).
+    # The well centers stay put; the shared half-width and half-height grow
+    # or shrink by the mean offset, so rims on the far side move the other way.
+    resize: tuple = ()
+    # (well, camera X, column step): slide the plate in X by less than one
+    # step so that a tile column of that well sits at this camera X. The
+    # half-width changes by the same amount, so the right rims do not move.
+    column_at: tuple = ()
 
 
 EDGE_SURVEYS = {
@@ -223,10 +231,21 @@ EDGE_SURVEYS = {
     # vertices re-read on the revision 6 map (26 steps right, 36 steps down).
     7: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
         {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1)),
+    # The same two vertices read once more on the revision 7 map: the right
+    # rim is 56 steps further out and the top rim 44 steps higher. Sliding the
+    # plate that far would push the home origin onto the rim, and the origin
+    # was confirmed on revision 7, so the wells are made that much larger
+    # about the same centers instead. The tile grid is then slid 70 steps so
+    # a column sits at the right-vertex camera position X=2855: that tile is
+    # the last one inside the well and shows about a tenth of rim.
+    8: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187)),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 7
+EDGE_SURVEY_REVISION = 8
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -285,6 +304,23 @@ def fit_plate(survey):
                 fitted = (ox, oy)[axis] + col * (cx, cy)[axis] + row * (rx, ry)[axis] + sign * (a, b)[axis]
                 offsets[axis].append(rim_coordinate(side, reading, fraction) - counter_error[axis] - fitted)
     shift = tuple(float(sum(v) / len(v)) if v else 0.0 for v in offsets)
+    growth = ([], [])
+    if survey.resize:
+        readings, fraction = survey.resize
+        for well, sides in readings.items():
+            col, row = WELL_GRID[well]
+            for side, reading in sides.items():
+                axis = 1 if side in ("top", "bottom") else 0
+                sign = 1 if side in ("top", "right") else -1
+                center = (ox, oy)[axis] + shift[axis] + col * (cx, cy)[axis] + row * (rx, ry)[axis]
+                growth[axis].append(sign * (rim_coordinate(side, reading, fraction) - center) - (a, b)[axis])
+    a, b = (size + (sum(v) / len(v) if v else 0.0) for size, v in zip((a, b), growth))
+    if survey.column_at:
+        well, camera_x, step = survey.column_at
+        col, row = WELL_GRID[well]
+        center_x = round(ox + shift[0] + col * cx + row * rx)
+        slide = (camera_x - center_x + step / 2) % step - step / 2
+        shift, a = (shift[0] + slide, shift[1]), a - slide
     return {"origin": (float(ox) + shift[0], float(oy) + shift[1]), "col_step": (float(cx), float(cy)),
             "row_step": (float(rx), float(ry)), "half_width": float(a), "half_height": float(b),
             "shear": float(shear), "shift": shift}
