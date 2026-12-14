@@ -68,6 +68,13 @@ body {
     font-family: sans-serif;
 }
 
+.bottom-tab-hint {
+    margin-left: auto;
+    align-self: center;
+    font-size: 11px;
+    color: #78909c;
+}
+
 .bottom-tab-btn {
     padding: 5px 12px;
     border: 1px solid #bbb;

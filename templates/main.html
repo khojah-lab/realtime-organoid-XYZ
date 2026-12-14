@@ -135,6 +135,7 @@
             </div>
             <div class="plate-map-legend">
                 <div id="plate-map-legend-items"></div>
+                <small class="pm-leg-hint">Return to Saved Height before moving on the map.</small>
                 <span id="plate-map-cam-readout">Cam: (+0, +0, +0)</span>
             </div>
 
@@ -224,6 +225,7 @@
             {% if authed %}
             <button type="button" role="tab" aria-selected="false" class="bottom-tab-btn" data-tab="beads">📈 Time Plot</button>
             {% endif %}
+            <small class="bottom-tab-hint">Image Library, Explorer &amp; Time Plot take a moment to load.</small>
         </div>
 
         {% include 'drive-library.html' %}
