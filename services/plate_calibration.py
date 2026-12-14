@@ -346,10 +346,43 @@ EDGE_SURVEYS = {
         }, 0.1), top_row_fraction=0.1,
         well_columns={"top_right": (9032, 187, "left"), "top_middle": (4979, 171, "left")},
         well_col_steps={"top_middle": 171}),
+    # Revision 15 with the top-middle well's left vertex read again at
+    # (3320, 5109), 116 steps left of the reading taken ten minutes earlier
+    # (the map's left rim had not moved in between, so this is how far the
+    # stage repeats). The left rim follows the new reading; the tile on the
+    # top vertex stays at X=4979, now the well's center column, and a
+    # 184-step column puts a tile at X=3323.
+    16: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
+            "top_right": {"top": (9032, 6638)},
+            "top_middle": {"left": (3320, 5109), "top": (4979, 6698)},
+        }, 0.1), top_row_fraction=0.1,
+        well_columns={"top_right": (9032, 187, "left"), "top_middle": (4979, 184, "left")},
+        well_col_steps={"top_middle": 184}),
+    # Revision 16 plus the top-middle well's bottom vertex at (5150, 3472):
+    # its bottom rim is 72 steps higher than a well of the shared height
+    # would reach, so this well alone is 36 steps shorter and its center 36
+    # steps higher. Its rows become 179 steps apart, which keeps the top row
+    # on Y=6696 and puts the bottom row on Y=3474.
+    17: EdgeSurvey(_FULL_SURVEY, 0.2, recheck=(
+        {"bottom_left": {"right": (2799, 1143), "top": (1196, 2792)}}, 0.1), resize=(
+        {"bottom_left": {"right": (2855, 1187), "top": (1202, 2836)}}, 0.1),
+        column_at=("bottom_left", 2855, 187), well_rims=({
+            "bottom_middle": {"top": (5075, 2813), "left": (3532, 1179), "right": (6828, 1209)},
+            "bottom_right": {"left": (7575, 1137), "top": (9178, 2755)},
+            "top_right": {"top": (9032, 6638)},
+            "top_middle": {"left": (3320, 5109), "top": (4979, 6698), "bottom": (5150, 3472)},
+        }, 0.1), top_row_fraction=0.1,
+        well_columns={"top_right": (9032, 187, "left"), "top_middle": (4979, 184, "left")},
+        well_col_steps={"top_middle": 184}),
 }
 # The survey in use. To re-measure, add an entry and point this at it; scans
 # taken with an earlier survey keep their own layout in the explorer.
-EDGE_SURVEY_REVISION = 15
+EDGE_SURVEY_REVISION = 17
 WELL_GRID = {  # (column, row) on the plate; row 0 is the bottom row
     "bottom_left": (0, 0), "bottom_middle": (1, 0), "bottom_right": (2, 0),
     "top_left": (0, 1), "top_middle": (1, 1), "top_right": (2, 1),
@@ -523,10 +556,10 @@ def well_row_step(well, radius, step_y, *, upper_survey=None, plate=PLATE):
     if radius != 1665 or step_y != 178:
         return step_y
     if upper_survey is None:
-        # Fitted plate: every well has the same height.
+        # Fitted plate: wells share one height unless a well has its own rims.
         if well not in plate.ellipses:
             return step_y
-        distance = plate.top_row_distance
+        distance = plate.top_row_distance - plate.fit["half_height"] + plate.ellipses[well].vertical[1]
     elif well in upper_survey:
         # Earlier surveys: the center Y is the rounded midpoint of top and bottom.
         points = upper_survey[well]

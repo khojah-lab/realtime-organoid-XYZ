@@ -203,9 +203,10 @@ class SixWellAutoscanTests(unittest.TestCase):
             state = nav.get_public_state()
             self.assertEqual(state["well_left_width_ratio"], {})
             # Only the top-middle well has its own column step.
-            self.assertEqual({w: s for w, s in state["well_col_steps"].items() if s != 187}, {"top_middle": 171})
+            self.assertEqual({w: s for w, s in state["well_col_steps"].items() if s != 187}, {"top_middle": 184})
             columns = {t["x"] for t in nav.plan_multi_well_circular_scan(wells=["top_middle"])["wells"][0]["tiles"]}
-            self.assertTrue({3440, 4979, 5150} <= columns)
+            self.assertTrue({3323, 4979} <= columns)
+            self.assertEqual(min(columns), 3323)
             # The whole plate slid onto the re-checked bottom-left rims.
             shift = PLATE.fit["shift"]
             self.assertAlmostEqual(shift[0], -388.5, places=1)
@@ -255,9 +256,10 @@ class SixWellAutoscanTests(unittest.TestCase):
                     if well == "top_right" and side == "top":
                         error -= -44  # its own top vertex
                     if well == "top_middle":
-                        # Its own vertices: 12 steps down, left rim 40 steps right; the
-                        # 171-step column slide then widens it 62 steps to the right.
-                        error -= {"top": -12, "bottom": -12, "left": 40, "right": 102}[side]
+                        # Its own vertices: 12 steps down, left rim 76 steps left; the
+                        # column slide onto X=4979 then narrows it from the right.
+                        # Its own bottom vertex makes it 36 steps shorter than the others.
+                        error -= {"top": -12, "bottom": 60, "left": -76, "right": -124}[side]
                     with self.subTest(well=well, side=side):
                         self.assertLess(abs(error), 30)
                     errors.append(error)
@@ -274,7 +276,10 @@ class SixWellAutoscanTests(unittest.TestCase):
                         # A tile sits on the vertex itself, and the left rim did not move.
                         self.assertTrue(any(abs(t["x"] - own[well]["top"][0]) <= 1
                                             and abs(t["y"] - own[well]["top"][1]) <= 3 for t in tiles))
-                        self.assertLess(abs(rim["left"] - {"top_right": 7351.25, "top_middle": 3348.25}[well]), 1)
+                        self.assertLess(abs(rim["left"] - {"top_right": 7351.25, "top_middle": 3232.25}[well]), 1)
+                    if "bottom" in own[well]:
+                        self.assertLess(abs(min(t["y"] for t in tiles) - own[well]["bottom"][1]), 3)
+                        self.assertEqual(state["well_row_steps"][well], 179)
                     # The top row of tiles sits at the re-read top vertex.
                     self.assertLess(abs(max(t["y"] for t in tiles) - own[well]["top"][1]), 3)
                 if y + 30 <= 6700:
@@ -335,7 +340,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             upgraded = StageNavigator(path)
             self.assertEqual(json.loads(path.read_text())["upper_rim_survey"], EDGE_SURVEY_REVISION)
             self.assertEqual(upgraded.bookmarks["top_left"], [1036, 5089])
-            self.assertEqual(upgraded.bookmarks["top_middle"], [5150, 5049])
+            self.assertEqual(upgraded.bookmarks["top_middle"], [4979, 5085])
             self.assertEqual(upgraded.bookmarks["top_right"], [9032, 4989])
             self.assertEqual(upgraded.bookmarks["bottom_right"], [9258, 1106])
             self.assertEqual(upgraded.state["saved_height"], 321)
@@ -349,7 +354,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             nav = self._make_nav(Path(d))
             plan = nav.plan_multi_well_circular_scan()
 
-            self.assertEqual(plan["total_tiles"], 1617)
+            self.assertEqual(plan["total_tiles"], 1585)
             counts = {w["short_id"]: len(w["tiles"]) for w in plan["wells"]}
             self.assertEqual(
                 counts,
@@ -358,7 +363,7 @@ class SixWellAutoscanTests(unittest.TestCase):
                     "bm": 270,
                     "br": 226,
                     "tl": 250,
-                    "tm": 347,
+                    "tm": 315,
                     "tr": 284,
                 },
             )
@@ -380,7 +385,7 @@ class SixWellAutoscanTests(unittest.TestCase):
             total_steps = abs(pts[0][0]) + abs(pts[0][1]) + abs(pts[-1][0]) + abs(pts[-1][1])
             for i in range(len(pts) - 1):
                 total_steps += abs(pts[i + 1][0] - pts[i][0]) + abs(pts[i + 1][1] - pts[i][1])
-            self.assertEqual(total_steps, 316584)
+            self.assertEqual(total_steps, 309464)
 
     def test_s3_and_drive_tile_path_parsing(self):
         self.assertEqual(
@@ -672,7 +677,7 @@ class SixWellAutoscanTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
-        self.assertEqual(payload["total_tiles"], 1617)
+        self.assertEqual(payload["total_tiles"], 1585)
         self.assertEqual([w["short_id"] for w in payload["wells"]], ["bl", "bm", "br", "tr", "tm", "tl"])
         self.assertEqual(payload["soft_limits"], nav.soft_limits)
         self.assertEqual(payload["geometry"], nav.geometry)
